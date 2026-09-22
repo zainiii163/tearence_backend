@@ -43,6 +43,17 @@ class MediaUrlHelper
             return rtrim(self::publicBaseUrl(), '/') . '/' . ltrim($value, '/');
         }
 
+        // Bare filename (no folder) — probe known public-disk folders
+        if (! str_contains($value, '/')) {
+            foreach (['business', 'communities/covers', 'avatar', 'community-posts/covers', 'community-posts/media'] as $prefix) {
+                $candidate = $prefix.'/'.$value;
+                if (Storage::disk('public')->exists($candidate)) {
+                    $value = $candidate;
+                    break;
+                }
+            }
+        }
+
         // Relative disk path e.g. properties/cover/xxx.jpg
         return self::rewriteLocalStorageUrl(
             Storage::disk('public')->url(ltrim($value, '/'))

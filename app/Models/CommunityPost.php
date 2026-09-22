@@ -293,6 +293,20 @@ class CommunityPost extends Model
      */
     public function getMediaUrlsAttribute(): array
     {
-        return MediaUrlHelper::resolveMany($this->media);
+        $media = $this->media;
+        if (empty($media) || ! is_array($media)) {
+            return [];
+        }
+
+        $paths = [];
+        foreach ($media as $item) {
+            if (is_string($item)) {
+                $paths[] = $item;
+            } elseif (is_array($item)) {
+                $paths[] = $item['url'] ?? $item['path'] ?? null;
+            }
+        }
+
+        return MediaUrlHelper::resolveMany(array_values(array_filter($paths)));
     }
 }
