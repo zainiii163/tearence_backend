@@ -288,11 +288,16 @@ class AuthController extends APIController
                     'requires_2fa' => false,
                     'user' => [
                         'id' => $user->customer_id,
+                        'customer_id' => $user->customer_id,
                         'name' => $user->first_name . ' ' . $user->last_name,
                         'email' => $user->email,
                         'first_name' => $user->first_name,
                         'last_name' => $user->last_name,
                         'user_type' => $user->user_type ?? 'basic',
+                        'email_verified_at' => $user->email_verified_at,
+                        'email_verified' => ! empty($user->email_verified_at),
+                        'phone_verified_at' => $user->phone_verified_at ?? null,
+                        'phone_verified' => ! empty($user->phone_verified_at),
                         'two_factor_enabled' => false,
                     ]
                 ]

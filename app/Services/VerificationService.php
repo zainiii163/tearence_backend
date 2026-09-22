@@ -124,8 +124,12 @@ class VerificationService
         return (bool) Cache::get($this->verifiedKey('email', strtolower(trim($email))));
     }
 
-    public function isPhoneVerified(string $phone): bool
+    public function isPhoneVerified(string $phone, $customer = null): bool
     {
+        if ($customer && ! empty($customer->phone_verified_at)) {
+            return true;
+        }
+
         return (bool) Cache::get($this->verifiedKey('phone', $this->normalizePhone($phone)));
     }
 

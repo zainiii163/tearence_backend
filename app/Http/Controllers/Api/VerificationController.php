@@ -4,9 +4,11 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\APIController;
 use App\Models\Customer;
+use App\Models\CustomerBusiness;
 use App\Services\VerificationService;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\Validator;
 
 class VerificationController extends APIController
@@ -21,7 +23,7 @@ class VerificationController extends APIController
      */
     public function resendVerificationForUser(Request $request)
     {
-        $user = auth()->user();
+        $user = auth('api')->user();
         if (! $user) {
             return $this->errorResponse('Unauthenticated.', Response::HTTP_UNAUTHORIZED);
         }
@@ -47,7 +49,7 @@ class VerificationController extends APIController
      */
     public function verifyEmailForUser(Request $request)
     {
-        $user = auth()->user();
+        $user = auth('api')->user();
         if (! $user) {
             return $this->errorResponse('Unauthenticated.', Response::HTTP_UNAUTHORIZED);
         }
@@ -167,7 +169,7 @@ class VerificationController extends APIController
      */
     public function verificationStatus(Request $request)
     {
-        $user = auth()->user();
+        $user = auth('api')->user();
         if (! $user) {
             return $this->errorResponse('Unauthenticated.', Response::HTTP_UNAUTHORIZED);
         }
@@ -176,8 +178,9 @@ class VerificationController extends APIController
         $email = $user->email;
         $phone = $user->phone ?? null;
 
-        $emailVerified = $verification->isEmailVerified($email) || ! empty($user->email_verified_at);
-        $phoneVerified = $phone ? $verification->isPhoneVerified($phone) : false;
+        $emailVerified = ! empty($user->email_verified_at) || $verification->isEmailVerified($email);
+        $phoneVerified = ! empty($user->phone_verified_at)
+            || ($phone ? $verification->isPhoneVerified($phone, $user) : false);
 
         $businesses = CustomerBusiness::where('customer_id', $user->customer_id)->get(['id', 'business_name', 'slug', 'status']);
 
@@ -238,6 +241,8 @@ class VerificationController extends APIController
             ], Response::HTTP_BAD_REQUEST);
         }
 
+        $this->persistPhoneVerification($request->phone);
+
         return response()->json([
             'success' => true,
             'status' => 'Success',
@@ -265,5 +270,40 @@ class VerificationController extends APIController
         );
 
         return $this->successResponse($result, $result['message'] ?? 'Company check complete.');
+    }
+
+    protected function persistPhoneVerification(string $phone): void
+    {
+        if (! Schema::hasColumn('customer', 'phone_verified_at')) {
+            return;
+        }
+
+        $authUser = auth('api')->user();
+        if ($authUser) {
+            $authUser->phone_verified_at = now();
+            if (Schema::hasColumn('customer', 'phone') && empty($authUser->phone)) {
+                $authUser->phone = $phone;
+            }
+            $authUser->save();
+
+            return;
+        }
+
+        $normalized = preg_replace('/\D+/', '', $phone);
+        if ($normalized === '') {
+            return;
+        }
+
+        $customer = Customer::query()
+            ->whereNotNull('phone')
+            ->get(['customer_id', 'phone'])
+            ->first(function ($row) use ($normalized) {
+                return preg_replace('/\D+/', '', (string) $row->phone) === $normalized;
+            });
+
+        if ($customer) {
+            $customer->phone_verified_at = now();
+            $customer->save();
+        }
     }
 }

@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Api;
 
+use App\Helpers\CommunityAuthHelper;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\StoreServiceRequest;
 use App\Http\Requests\UpdateServiceRequest;
@@ -182,9 +183,16 @@ class ServiceController extends Controller
     public function store(StoreServiceRequest $request): JsonResponse
     {
         $attributes = ServiceFormHelper::buildAttributes($request);
+        $ownerUserId = $this->actorUsersUserId(true);
+        if (!$ownerUserId) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Unauthenticated.',
+            ], 401);
+        }
 
         $serviceProvider = ServiceProvider::firstOrCreate(
-            ['user_id' => Auth::id()],
+            ['user_id' => $ownerUserId],
             [
                 'country' => $request->country,
                 'city' => $request->city,
@@ -195,7 +203,7 @@ class ServiceController extends Controller
         );
 
         $service = Service::create(array_merge($attributes, [
-            'user_id' => Auth::id(),
+            'user_id' => $ownerUserId,
             'service_provider_id' => $serviceProvider->id,
             'slug' => Str::slug($request->title) . '-' . time(),
             'is_verified' => false,
@@ -230,7 +238,7 @@ class ServiceController extends Controller
 
     public function update(UpdateServiceRequest $request, Service $service): JsonResponse
     {
-        if ($service->user_id !== Auth::id()) {
+        if ($service->user_id !== $this->actorUsersUserId(false)) {
             return response()->json([
                 'success' => false,
                 'message' => 'Unauthorized',
@@ -253,7 +261,7 @@ class ServiceController extends Controller
 
     public function destroy(Service $service): JsonResponse
     {
-        if ($service->user_id !== Auth::id()) {
+        if ($service->user_id !== $this->actorUsersUserId(false)) {
             return response()->json([
                 'success' => false,
                 'message' => 'Unauthorized',
@@ -270,8 +278,16 @@ class ServiceController extends Controller
 
     public function myServices(Request $request): JsonResponse
     {
+        $ownerUserId = $this->actorUsersUserId(false);
+        if (!$ownerUserId) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Unauthenticated.',
+            ], 401);
+        }
+
         $services = Service::with(['category', 'packages', 'media'])
-            ->where('user_id', Auth::id())
+            ->where('user_id', $ownerUserId)
             ->orderBy('created_at', 'desc')
             ->paginate($request->per_page ?? 10);
 
@@ -283,7 +299,7 @@ class ServiceController extends Controller
 
     public function toggleStatus(Service $service): JsonResponse
     {
-        if ($service->user_id !== Auth::id()) {
+        if ($service->user_id !== $this->actorUsersUserId(false)) {
             return response()->json([
                 'success' => false,
                 'message' => 'Unauthorized',
@@ -303,7 +319,7 @@ class ServiceController extends Controller
 
     public function uploadMedia(Request $request, Service $service): JsonResponse
     {
-        if ($service->user_id !== Auth::id()) {
+        if ($service->user_id !== $this->actorUsersUserId(false)) {
             return response()->json([
                 'success' => false,
                 'message' => 'Unauthorized',
@@ -369,7 +385,7 @@ class ServiceController extends Controller
 
     public function deleteMedia(Request $request, Service $service, ServiceMedia $media): JsonResponse
     {
-        if ($service->user_id !== Auth::id()) {
+        if ($service->user_id !== $this->actorUsersUserId(false)) {
             return response()->json([
                 'success' => false,
                 'message' => 'Unauthorized',
@@ -596,7 +612,7 @@ class ServiceController extends Controller
             'promotion_type' => 'required|in:promoted,featured,sponsored,network_boost',
         ]);
 
-        if ($service->user_id !== Auth::id()) {
+        if ($service->user_id !== $this->actorUsersUserId(false)) {
             return response()->json([
                 'success' => false,
                 'message' => 'Unauthorized',
@@ -628,5 +644,11 @@ class ServiceController extends Controller
                 'price' => $promotionData['price'],
             ],
         ]);
+    }
+
+    /** Map JWT customer auth to users.user_id for services FK. */
+    private function actorUsersUserId(bool $createIfMissing = true): ?int
+    {
+        return CommunityAuthHelper::usersUserId(null, $createIfMissing);
     }
 }

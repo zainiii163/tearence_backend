@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Api;
 
+use App\Helpers\CommunityAuthHelper;
 use App\Helpers\PlatformFeeHelper;
 use App\Http\Controllers\Controller;
 use App\Http\Controllers\Concerns\RecordsCategoryMoneyFlow;
@@ -140,7 +141,14 @@ class BookAdvertController extends Controller
 
             $data = $request->validated();
             $data['slug'] = Str::slug($data['title']) . '-' . time();
-            $data['user_id'] = Auth::id();
+            $ownerUserId = CommunityAuthHelper::usersUserId(null, true);
+            if (!$ownerUserId) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Unauthenticated.',
+                ], 401);
+            }
+            $data['user_id'] = $ownerUserId;
 
             // Handle upsell selection
             $upsellPrice = 0;
@@ -230,9 +238,11 @@ class BookAdvertController extends Controller
 
         } catch (\Exception $e) {
             DB::rollBack();
+            report($e);
+
             return response()->json([
                 'success' => false,
-                'message' => 'Failed to create book: ' . $e->getMessage()
+                'message' => 'Failed to create book. Please try again or contact support.',
             ], 500);
         }
     }
@@ -300,7 +310,7 @@ class BookAdvertController extends Controller
      */
     public function update(UpdateBookRequest $request, Book $book): JsonResponse
     {
-        if ($book->user_id !== Auth::id()) {
+        if ($book->user_id !== $this->actorUsersUserId(false)) {
             return response()->json([
                 'success' => false,
                 'message' => 'Unauthorized'
@@ -386,7 +396,7 @@ class BookAdvertController extends Controller
      */
     public function destroy(Book $book): JsonResponse
     {
-        if ($book->user_id !== Auth::id()) {
+        if ($book->user_id !== $this->actorUsersUserId(false)) {
             return response()->json([
                 'success' => false,
                 'message' => 'Unauthorized'
@@ -406,7 +416,15 @@ class BookAdvertController extends Controller
      */
     public function myBooks(): JsonResponse
     {
-        $books = Book::where('user_id', Auth::id())
+        $ownerUserId = $this->actorUsersUserId(false);
+        if (!$ownerUserId) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Unauthenticated.',
+            ], 401);
+        }
+
+        $books = Book::where('user_id', $ownerUserId)
             ->with(['author', 'upsells'])
             ->orderBy('created_at', 'desc')
             ->paginate(12);
@@ -859,7 +877,7 @@ class BookAdvertController extends Controller
      */
     public function processPayment(Request $request, Book $book): JsonResponse
     {
-        if ($book->user_id !== Auth::id()) {
+        if ($book->user_id !== $this->actorUsersUserId(false)) {
             return response()->json([
                 'success' => false,
                 'message' => 'Unauthorized'
@@ -1000,6 +1018,12 @@ class BookAdvertController extends Controller
             'success' => true,
             'data' => $trendingGenres
         ]);
+    }
+
+    /** Map JWT customer auth to users.user_id for books FK. */
+    private function actorUsersUserId(bool $createIfMissing = true): ?int
+    {
+        return CommunityAuthHelper::usersUserId(null, $createIfMissing);
     }
 
     /** Keep only columns that exist on the `books` table */

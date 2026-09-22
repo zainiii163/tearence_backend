@@ -2,6 +2,7 @@
 
 namespace App\Http\Middleware;
 
+use App\Helpers\CommunityAuthHelper;
 use Closure;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
@@ -20,7 +21,7 @@ class EnsureVerifiedToPost
 {
     public function handle(Request $request, Closure $next)
     {
-        $user = auth()->user();
+        $user = CommunityAuthHelper::authUser();
         if (! $user) {
             return response()->json([
                 'success' => false,
