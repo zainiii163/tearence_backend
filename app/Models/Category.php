@@ -4,6 +4,8 @@ namespace App\Models;
 
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Support\Collection;
+use Illuminate\Support\Str;
 
 class Category extends Model
 {
@@ -85,5 +87,18 @@ class Category extends Model
     public function featuredAdverts()
     {
         return $this->hasMany(FeaturedAdvert::class, 'category_id', 'category_id');
+    }
+
+    /**
+     * Categories for pickers/dropdowns — one row per slug (DB may contain duplicate seeds).
+     */
+    public static function uniqueForPicker(array $columns = ['category_id', 'name', 'slug', 'parent_id']): Collection
+    {
+        return static::query()
+            ->orderBy('category_id')
+            ->get($columns)
+            ->unique(fn (self $category) => $category->slug ?: Str::slug((string) $category->name))
+            ->sortBy('name', SORT_NATURAL | SORT_FLAG_CASE)
+            ->values();
     }
 }

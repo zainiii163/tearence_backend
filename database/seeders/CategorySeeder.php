@@ -13,6 +13,11 @@ class CategorySeeder extends Seeder
      */
     public function run(): void
     {
+        // Seeder was run multiple times on production — skip if parent categories already exist.
+        if (Category::whereNull('parent_id')->where('slug', 'property')->exists()) {
+            return;
+        }
+
         // Parent Categories
         $propertyCategory = Category::create([
             'name' => 'Property',

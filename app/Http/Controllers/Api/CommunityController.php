@@ -858,9 +858,7 @@ class CommunityController extends Controller
     {
         // Social Hub forms sometimes request "all" categories (legacy)
         if ($categoryId === 'all' || $categoryId === '0' || $categoryId === '') {
-            $categories = Category::query()
-                ->orderBy('name')
-                ->get(['category_id', 'name', 'slug', 'parent_id']);
+            $categories = Category::uniqueForPicker();
 
             return response()->json([
                 'success' => true,
