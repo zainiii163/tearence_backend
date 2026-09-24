@@ -78,16 +78,23 @@ class VerificationController extends APIController
             ], Response::HTTP_BAD_REQUEST);
         }
 
-        // Update customer email_verified_at
-        $customer = Customer::where('email', $email)->first();
-        if ($customer) {
-            $customer->email_verified_at = now();
-            $customer->save();
+        $verifiedAt = now();
 
-            // Activate associated business pages
-            \App\Models\CustomerBusiness::where('customer_id', $customer->customer_id)
-                ->where('status', 'pending')
-                ->update(['status' => 'active']);
+        // Persist on the authenticated Customer (source of truth for JWT / Social Hub)
+        $user->email_verified_at = $verifiedAt;
+        $user->save();
+
+        // Activate associated business pages
+        CustomerBusiness::where('customer_id', $user->customer_id)
+            ->where('status', 'pending')
+            ->update(['status' => 'active']);
+
+        // Keep linked users row in sync (community_posts FK users.user_id)
+        try {
+            \App\Models\User::whereRaw('LOWER(email) = ?', [$email])
+                ->update(['email_verified_at' => $verifiedAt]);
+        } catch (\Throwable $e) {
+            // Non-critical
         }
 
         return response()->json([
@@ -96,7 +103,8 @@ class VerificationController extends APIController
             'message' => 'Email verified successfully.',
             'data' => [
                 'verified' => true,
-                'email_verified_at' => now()->toDateTimeString(),
+                'email_verified' => true,
+                'email_verified_at' => $verifiedAt->toDateTimeString(),
             ],
         ]);
     }
@@ -143,23 +151,36 @@ class VerificationController extends APIController
             ], Response::HTTP_BAD_REQUEST);
         }
 
-        // Update customer email_verified_at and business status
-        $customer = Customer::where('email', strtolower(trim($request->email)))->first();
+        $email = strtolower(trim($request->email));
+        $verifiedAt = now();
+
+        // Case-insensitive match — emails may be stored with mixed case
+        $customer = Customer::whereRaw('LOWER(email) = ?', [$email])->first();
         if ($customer) {
-            $customer->email_verified_at = now();
+            $customer->email_verified_at = $verifiedAt;
             $customer->save();
 
-            // Activate associated business pages
             CustomerBusiness::where('customer_id', $customer->customer_id)
                 ->where('status', 'pending')
                 ->update(['status' => 'active']);
+        }
+
+        try {
+            \App\Models\User::whereRaw('LOWER(email) = ?', [$email])
+                ->update(['email_verified_at' => $verifiedAt]);
+        } catch (\Throwable $e) {
+            // Non-critical
         }
 
         return response()->json([
             'success' => true,
             'status' => 'Success',
             'message' => 'Email verified successfully. Your business pages are now live.',
-            'data' => ['verified' => true],
+            'data' => [
+                'verified' => true,
+                'email_verified' => true,
+                'email_verified_at' => $verifiedAt->toDateTimeString(),
+            ],
         ]);
     }
 

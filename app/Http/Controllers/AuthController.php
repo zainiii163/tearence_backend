@@ -674,7 +674,12 @@ class AuthController extends APIController
                 return $this->errorResponse('Customer not found', Response::HTTP_NOT_FOUND);
             }
 
-            return $this->successResponse($customer, '', Response::HTTP_OK);
+            // Explicit flags for Social Hub / posting gates (FE historically lost these)
+            $payload = $customer->toArray();
+            $payload['email_verified'] = ! empty($customer->email_verified_at);
+            $payload['phone_verified'] = ! empty($customer->phone_verified_at);
+
+            return $this->successResponse($payload, '', Response::HTTP_OK);
         } catch (\Tymon\JWTAuth\Exceptions\TokenExpiredException $e) {
             return $this->errorResponse('Token has expired', Response::HTTP_UNAUTHORIZED);
         } catch (\Tymon\JWTAuth\Exceptions\TokenInvalidException $e) {

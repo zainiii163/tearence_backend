@@ -76,6 +76,9 @@ class EnsureVerifiedToPost
                 try {
                     $user->email_verified_at = now();
                     $user->save();
+                    \App\Models\User::whereRaw('LOWER(email) = ?', [$email])
+                        ->whereNull('email_verified_at')
+                        ->update(['email_verified_at' => now()]);
                 } catch (\Exception $e) {
                     // Non-critical — don't block the request
                 }
