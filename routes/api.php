@@ -333,6 +333,25 @@ Route::group([
         Route::get('/video-ad-agent/history', [\App\Http\Controllers\Api\V1\VideoAdvertAgentController::class, 'history']);
     });
 
+    // AI Advertiser acquisition assistant (public, rate-limited)
+    Route::prefix('advertiser-leads')->group(function () {
+        Route::get('/config', [\App\Http\Controllers\Api\AdvertiserLeadController::class, 'config']);
+        Route::post('/sessions', [\App\Http\Controllers\Api\AdvertiserLeadController::class, 'startSession'])
+            ->middleware('throttle:30,1');
+        Route::get('/sessions/{token}', [\App\Http\Controllers\Api\AdvertiserLeadController::class, 'showSession'])
+            ->middleware('throttle:60,1');
+        Route::post('/sessions/{token}/messages', [\App\Http\Controllers\Api\AdvertiserLeadController::class, 'sendMessage'])
+            ->middleware('throttle:20,1');
+        Route::post('/sessions/{token}/capture', [\App\Http\Controllers\Api\AdvertiserLeadController::class, 'capture'])
+            ->middleware('throttle:10,1');
+        Route::post('/sessions/{token}/click', [\App\Http\Controllers\Api\AdvertiserLeadController::class, 'trackClick'])
+            ->middleware('throttle:60,1');
+        Route::post('/unsubscribe', [\App\Http\Controllers\Api\AdvertiserLeadController::class, 'unsubscribe'])
+            ->middleware('throttle:20,1');
+        Route::post('/sessions/{token}/unsubscribe', [\App\Http\Controllers\Api\AdvertiserLeadController::class, 'unsubscribe'])
+            ->middleware('throttle:20,1');
+    });
+
     // Health check for load balancers / uptime monitors
     Route::get('/health', function () {
         $checks = [

@@ -49,6 +49,12 @@ class Kernel extends ConsoleKernel
                 ->at('08:00')
                 ->withoutOverlapping()
                 ->runInBackground();
+
+        // Advertiser lead nurture emails (day 2 / day 5)
+        $schedule->command('advertiser-leads:process-follow-ups')
+                ->everyFifteenMinutes()
+                ->withoutOverlapping()
+                ->runInBackground();
     }
 
     /**
