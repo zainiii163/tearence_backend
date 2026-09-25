@@ -79,13 +79,58 @@ class AdvertiserLeadAgentService
 
     public function openingMessage(array $context = []): string
     {
-        $page = $context['source_page'] ?? '';
+        $hint = $this->pageHint($context['source_page'] ?? null);
 
         return "Hi — I'm the Worldwide Adverts advertising assistant. "
             . "I can help you pick the right package for your business, 24/7.\n\n"
-            . "Quick start: what do you sell or promote"
-            . ($page ? " (I see you're on {$page})" : '')
+            . 'Quick start: what do you sell or promote'
+            . ($hint !== '' ? " ({$hint})" : '')
             . ', and who are you trying to reach?';
+    }
+
+    /**
+     * Friendly page mention. Homepage and unknown paths stay blank so the
+     * greeting never shows a raw URL like "/".
+     */
+    protected function pageHint(?string $sourcePage): string
+    {
+        $raw = trim((string) $sourcePage);
+        if ($raw === '') {
+            return '';
+        }
+
+        $path = parse_url($raw, PHP_URL_PATH);
+        if (! is_string($path) || $path === '') {
+            $path = $raw;
+        }
+        $path = '/'.ltrim(strtolower($path), '/');
+        $path = rtrim($path, '/') ?: '/';
+
+        if ($path === '/') {
+            return '';
+        }
+
+        $labels = [
+            '/jobs' => 'the jobs section',
+            '/property' => 'the property section',
+            '/properties' => 'the property section',
+            '/vehicles' => 'the vehicles section',
+            '/services' => 'the services section',
+            '/books' => 'the books section',
+            '/events' => 'the events section',
+            '/communities' => 'communities',
+            '/business' => 'business pages',
+            '/pricing' => 'pricing',
+            '/advertise' => 'advertise',
+        ];
+
+        foreach ($labels as $prefix => $label) {
+            if ($path === $prefix || str_starts_with($path, $prefix.'/')) {
+                return "I see you're looking at {$label}";
+            }
+        }
+
+        return '';
     }
 
     protected function systemPrompt(string $catalog): string
