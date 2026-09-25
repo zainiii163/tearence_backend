@@ -5,6 +5,7 @@ namespace App\Filament\Resources\UserResource\Pages;
 use App\Filament\Resources\UserResource;
 use App\Models\Group;
 use Filament\Resources\Pages\CreateRecord;
+use Illuminate\Support\Str;
 
 class CreateUser extends CreateRecord
 {
@@ -12,6 +13,11 @@ class CreateUser extends CreateRecord
 
     protected function mutateFormDataBeforeCreate(array $data): array
     {
+        // user_uid is NOT NULL and the form field is hidden, so Filament drops it
+        if (empty($data['user_uid'])) {
+            $data['user_uid'] = Str::random(13);
+        }
+
         if (!empty($data['is_super_admin'])) {
             return $data;
         }

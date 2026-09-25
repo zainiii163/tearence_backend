@@ -19,11 +19,21 @@ use App\Models\Comment;
 use App\Models\SavedPost;
 use App\Models\UserReputation;
 use App\Models\CommunityFollow;
+use Illuminate\Support\Str;
 
 class User extends Authenticatable implements FilamentUser, HasName, JWTSubject
 {
     // use HasApiTokens, HasFactory, Notifiable;
     protected $appends = ['name'];
+
+    protected static function booted(): void
+    {
+        static::creating(function (self $user) {
+            if (empty($user->user_uid)) {
+                $user->user_uid = Str::random(13);
+            }
+        });
+    }
 
     public function canAccessPanel(Panel $panel): bool
     {
