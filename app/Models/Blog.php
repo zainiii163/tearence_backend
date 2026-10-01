@@ -5,51 +5,65 @@ namespace App\Models;
 use App\Helpers\FileUploadHelper;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\SoftDeletes;
 use Illuminate\Support\Str;
 
 class Blog extends Model
 {
     use HasFactory;
+    use SoftDeletes;
 
     protected $guarded = [];
 
-    /**
-     * The database table used by the model.
-     *
-     * @var string
-     */
     protected $table = 'blog';
 
-    /**
-     * The primary key associated with the table.
-     *
-     * @var string
-     */
     protected $primaryKey = 'blog_id';
 
-    public function getImageAttribute($image)
+    protected $appends = ['image_url'];
+
+    public function getImageUrlAttribute(): string
     {
+        $image = $this->attributes['image'] ?? null;
+        if ($image === null || $image === '') {
+            return '';
+        }
+
         $fileUpload = new FileUploadHelper();
-        // Check if $image starts with "/uploads/images/blog"
-        if (strpos($image, "/uploads/images/blog") !== false) {
-            // Remove "/uploads/images/blog" from the image path
-            $path = str_replace("/uploads/images/blog", "", $image);
-        } else if (strpos($image, "blog/") !== false) {
-            $path = str_replace("blog/", "", $image);
+        if (str_contains($image, '/uploads/images/blog')) {
+            $path = str_replace('/uploads/images/blog', '', $image);
+        } elseif (str_contains($image, 'blog/')) {
+            $path = str_replace('blog/', '', $image);
         } else {
-            // If image already has "blog/" just use it
             $path = $image;
         }
+
         return $fileUpload->getFile($path, 'blog');
     }
 
-    // Automatically generate slug from title
     public static function boot()
     {
         parent::boot();
 
-        static::creating(function ($recipe) {
-            $recipe->slug = Str::slug($recipe->title);
+        static::creating(function (Blog $blog) {
+            if (! empty($blog->slug)) {
+                return;
+            }
+
+            $title = trim((string) ($blog->title ?? ''));
+            if ($title === '') {
+                return;
+            }
+
+            $base = Str::slug($title);
+            $slug = $base;
+            $suffix = 1;
+
+            while (static::withTrashed()->where('slug', $slug)->exists()) {
+                $slug = $base.'-'.$suffix;
+                $suffix++;
+            }
+
+            $blog->slug = $slug;
         });
     }
 }

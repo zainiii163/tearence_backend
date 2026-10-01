@@ -212,10 +212,11 @@ class BlogController extends APIController
             DB::beginTransaction();
 
             $query = new Blog();
+            $query->title = $request->title;
             $query->keywords = $request->keywords;
             $query->content = $request->content;
             $query->image = $request->image;
-            $query->status = "active";
+            $query->status = $request->input('status', 'published');
             $query->save();
 
             DB::commit();

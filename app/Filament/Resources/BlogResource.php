@@ -38,11 +38,19 @@ class BlogResource extends Resource
                 RichEditor::make('content')
                     ->required()
                     ->columnSpanFull(),
+                Forms\Components\Select::make('status')
+                    ->options([
+                        'draft' => 'Draft',
+                        'published' => 'Published',
+                    ])
+                    ->default('published')
+                    ->required(),
                 Forms\Components\FileUpload::make('image')
                     ->image()
-                    ->maxSize(512)
-                    ->columnSpan('full')
-                    ->directory('blog'),
+                    ->disk('blog')
+                    ->visibility('public')
+                    ->maxSize(5120)
+                    ->columnSpanFull(),
             ]);
     }
 
