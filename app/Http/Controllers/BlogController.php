@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Http\Resources\BlogResource;
 use App\Models\Blog;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
@@ -143,7 +144,7 @@ class BlogController extends APIController
         }
 
         $result = [
-            'items' => $query,
+            'items' => BlogResource::collection($query)->resolve(),
             'total' => $total,
         ];
 
@@ -273,7 +274,7 @@ class BlogController extends APIController
             return $this->errorResponse('Data not found.', Response::HTTP_NOT_FOUND);
         }
 
-        return $this->successResponse($query, '', Response::HTTP_OK);
+        return $this->successResponse(new BlogResource($query), '', Response::HTTP_OK);
     }
 
     /**

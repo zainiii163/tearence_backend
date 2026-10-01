@@ -45,7 +45,7 @@ class MediaUrlHelper
 
         // Bare filename (no folder) — probe known public-disk folders
         if (! str_contains($value, '/')) {
-            foreach (['business', 'communities/covers', 'avatar', 'community-posts/covers', 'community-posts/media'] as $prefix) {
+            foreach (['blog', 'business', 'communities/covers', 'avatar', 'community-posts/covers', 'community-posts/media'] as $prefix) {
                 $candidate = $prefix.'/'.$value;
                 if (Storage::disk('public')->exists($candidate)) {
                     $value = $candidate;
