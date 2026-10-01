@@ -912,11 +912,15 @@ class CommunityPostController extends Controller
      */
     public function share(Request $request, $id)
     {
-        $post = CommunityPost::findOrFail($id);
+        $post = CommunityPost::with(['communities:id,slug,community_id'])->findOrFail($id);
         $post->incrementShares();
 
-        $shareUrl = rtrim(config('app.frontend_url', env('FRONTEND_URL', 'https://worldwideadverts.info')), '/')
-            . '/communities?post=' . $post->post_id;
+        $frontend = rtrim(config('app.frontend_url', env('FRONTEND_URL', 'https://worldwideadverts.info')), '/');
+        $community = $post->communities->first();
+        $communitySlug = $community?->slug ?: $community?->community_id;
+        $shareUrl = $communitySlug
+            ? "{$frontend}/community/{$communitySlug}?post={$post->post_id}"
+            : "{$frontend}/communities?post={$post->post_id}";
 
         return response()->json([
             'success' => true,
