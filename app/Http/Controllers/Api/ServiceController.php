@@ -11,12 +11,13 @@ use App\Models\ServicePackage;
 use App\Models\ServiceCategory;
 use App\Models\ServiceProvider;
 use App\Models\ServiceMedia;
+use App\Helpers\FileUploadHelper;
+use Illuminate\Support\Facades\Storage;
 use App\Models\ServiceAddon;
 use App\Support\ServiceFormHelper;
 use Illuminate\Http\Request;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Support\Facades\Auth;
-use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 
 class ServiceController extends Controller
@@ -354,8 +355,13 @@ class ServiceController extends Controller
         $markFirstAsThumbnail = $request->boolean('is_thumbnail')
             || ! ServiceMedia::where('service_id', $service->id)->where('is_thumbnail', true)->exists();
 
+        $uploader = new FileUploadHelper();
+
         foreach ($files as $index => $file) {
-            $path = $file->store('services/media', 'public');
+            $path = $uploader->uploadFile($file, 'services/media');
+            if ($path === '') {
+                continue;
+            }
 
             $isThumbnail = $markFirstAsThumbnail && $index === 0;
             if ($isThumbnail) {
@@ -368,8 +374,8 @@ class ServiceController extends Controller
                 'type' => $mediaType,
                 'file_path' => $path,
                 'file_name' => $file->getClientOriginalName(),
-                'mime_type' => $file->getMimeType(),
-                'file_size' => $file->getSize(),
+                'mime_type' => Storage::disk('public')->mimeType($path) ?: $file->getMimeType(),
+                'file_size' => (int) Storage::disk('public')->size($path),
                 'caption' => $request->caption,
                 'sort_order' => ServiceMedia::where('service_id', $service->id)->count() + 1,
                 'is_thumbnail' => $isThumbnail,

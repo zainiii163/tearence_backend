@@ -40,9 +40,9 @@ class RealUserServiceSeeder extends Seeder
                 'bio' => 'Brand identity and design services from a verified Worldwide Adverts seller.',
                 'city' => 'Manchester',
                 'listings' => [
-                    ['logo-design', 'Startup Logo + Brand Mark (John Doe)', '3 concepts, vector files, and a mini brand board', 89, 'featured', 5, 'Manchester', 'https://images.unsplash.com/photo-1626785774573-4b7993143464?w=800&q=80'],
+                    ['logo-design', 'Startup Logo + Brand Mark (John Doe)', '3 concepts, vector files, and a mini brand board', 89, 'featured', 5, 'Manchester', 'https://images.unsplash.com/photo-1516321318423-f06f85e504b3?w=800&q=80'],
                     ['branding', 'Brand Refresh for Growing SMEs', 'Colours, type, and social templates updated for 2026', 399, 'featured', 10, 'Leeds', 'https://images.unsplash.com/photo-1561070791-2526d30994b5?w=800&q=80'],
-                    ['book-writing', 'Non-fiction Ghostwriting Starter', 'Outline + first 10k words with editorial notes', 799, 'promoted', 21, 'Edinburgh', 'https://images.unsplash.com/photo-1456513080880-7d36d38b9d9f?w=800&q=80'],
+                    ['book-writing', 'Non-fiction Ghostwriting Starter', 'Outline + first 10k words with editorial notes', 799, 'promoted', 21, 'Edinburgh', 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=800&q=80'],
                 ],
             ],
             [
