@@ -172,6 +172,7 @@ use App\Http\Controllers\Api\CustomerNotificationController;
 use App\Http\Controllers\Api\LocalAreaAlertController;
 
 use App\Http\Controllers\Api\UserInsightsController;
+use App\Http\Controllers\Api\DashboardFinanceController;
 
 use App\Http\Controllers\Api\BuySellController;
 
@@ -1151,6 +1152,16 @@ Route::group([
         Route::get('/admin', [DashboardController::class, 'adminDashboard']);
 
         Route::get('/insights', UserInsightsController::class);
+
+        Route::get('/finance', [DashboardFinanceController::class, 'show']);
+        Route::get('/finance/entries', [DashboardFinanceController::class, 'entries']);
+        Route::post('/finance/entries', [DashboardFinanceController::class, 'storeEntry']);
+        Route::put('/finance/entries/{id}', [DashboardFinanceController::class, 'updateEntry'])->whereNumber('id');
+        Route::delete('/finance/entries/{id}', [DashboardFinanceController::class, 'destroyEntry'])->whereNumber('id');
+        Route::put('/finance/budget', [DashboardFinanceController::class, 'updateBudget']);
+        Route::put('/finance/stock/{type}/{id}', [DashboardFinanceController::class, 'updateStock'])
+            ->whereIn('type', ['property', 'vehicles'])
+            ->whereNumber('id');
 
     });
 
