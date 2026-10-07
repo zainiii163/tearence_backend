@@ -173,6 +173,7 @@ use App\Http\Controllers\Api\LocalAreaAlertController;
 
 use App\Http\Controllers\Api\UserInsightsController;
 use App\Http\Controllers\Api\DashboardFinanceController;
+use App\Http\Controllers\Api\MyAdvertsController;
 
 use App\Http\Controllers\Api\BuySellController;
 
@@ -1159,6 +1160,10 @@ Route::group([
         Route::put('/finance/entries/{id}', [DashboardFinanceController::class, 'updateEntry'])->whereNumber('id');
         Route::delete('/finance/entries/{id}', [DashboardFinanceController::class, 'destroyEntry'])->whereNumber('id');
         Route::put('/finance/budget', [DashboardFinanceController::class, 'updateBudget']);
+        Route::get('/adverts', [MyAdvertsController::class, 'index']);
+        Route::put('/adverts/{type}/{id}/status', [MyAdvertsController::class, 'updateStatus'])
+            ->where('type', '[a-z-]+')
+            ->where('id', '[A-Za-z0-9-]+');
         Route::put('/finance/stock/{type}/{id}', [DashboardFinanceController::class, 'updateStock'])
             ->whereIn('type', ['property', 'vehicles'])
             ->whereNumber('id');

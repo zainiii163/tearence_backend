@@ -1,0 +1,476 @@
+<?php
+
+namespace App\Services;
+
+use App\Helpers\CommunityAuthHelper;
+use App\Models\Customer;
+use Carbon\CarbonImmutable;
+use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
+use Throwable;
+
+/**
+ * Every advert a customer owns, across verticals, with performance and expiry.
+ *
+ * Each source lists candidate column names; the first that exists in the table is used,
+ * so the inventory keeps working while vertical schemas drift.
+ */
+class UserAdvertInventoryService
+{
+    public const EXPIRING_DAYS = 7;
+
+    /**
+     * owner: 'customer' = customer.customer_id, 'users' = linked users.user_id.
+     * pause: ['column' => bool column] or ['column' => status column, 'paused' => value, 'active' => value].
+     */
+    private const SOURCES = [
+        'ads' => [
+            'label' => 'Classified ad', 'table' => 'listing', 'pk' => 'listing_id',
+            'owner' => 'customer', 'owner_column' => 'customer_id',
+            'title' => ['title', 'display_name'], 'image' => [],
+            'expires' => ['end_date', 'paid_expires_at'],
+            'promotions' => ['featured_expires_at' => 'Featured', 'promoted_expires_at' => 'Promoted', 'sponsored_expires_at' => 'Sponsored'],
+            'stats' => [],
+            'view' => '/ads-detail/{slug}', 'tab' => 'ads',
+        ],
+        'jobs' => [
+            'label' => 'Job', 'table' => 'jobs', 'pk' => 'id',
+            'owner' => 'customer', 'owner_column' => 'user_id',
+            'title' => ['title'], 'image' => [],
+            'active_flag' => ['is_active'],
+            'expires' => ['expires_at'],
+            'promotions' => ['featured_until' => 'Featured', 'sponsored_until' => 'Sponsored', 'promoted_until' => 'Promoted', 'promotion_expires_at' => 'Promoted'],
+            'stats' => ['views' => ['views_count', 'views'], 'applications' => ['applications_count'], 'saves' => ['saves_count']],
+            'view' => '/jobs/{id}', 'tab' => 'jobs',
+            'pause' => ['column' => 'is_active'],
+        ],
+        'properties' => [
+            'label' => 'Property', 'table' => 'properties', 'pk' => 'id',
+            'owner' => 'customer', 'owner_column' => 'user_id',
+            'title' => ['title'], 'image' => ['cover_image'],
+            'active_flag' => ['active'],
+            'expires' => [],
+            'promotions' => ['featured_until' => 'Featured', 'sponsored_until' => 'Sponsored', 'promoted_until' => 'Promoted'],
+            'stats' => ['views' => ['views'], 'saves' => ['saves'], 'enquiries' => ['enquiries']],
+            'view' => '/property/{id}', 'tab' => 'properties',
+            'pause' => ['column' => 'active'],
+        ],
+        'vehicles' => [
+            'label' => 'Vehicle', 'table' => 'vehicles', 'pk' => 'id',
+            'owner' => 'customer', 'owner_column' => 'user_id',
+            'title' => ['title'], 'image' => ['main_image'],
+            'active_flag' => ['is_active'], 'payment' => ['payment_status'],
+            'expires' => ['expires_at'],
+            'promotions' => [],
+            'stats' => ['views' => ['views'], 'saves' => ['saves'], 'enquiries' => ['enquiries'], 'clicks' => ['clicks']],
+            'view' => '/vehicles/{id}', 'tab' => 'vehicles',
+            'pause' => ['column' => 'is_active'],
+        ],
+        'books' => [
+            'label' => 'Book', 'table' => 'books', 'pk' => 'id',
+            'owner' => 'users', 'owner_column' => 'user_id',
+            'title' => ['title'], 'image' => ['cover_image'],
+            'expires' => ['expires_at'],
+            'promotions' => [],
+            'stats' => ['views' => ['views_count'], 'saves' => ['saves_count']],
+            'view' => '/books/{slug}', 'tab' => 'books',
+        ],
+        'services' => [
+            'label' => 'Service', 'table' => 'services', 'pk' => 'id',
+            'owner' => 'users', 'owner_column' => 'user_id',
+            'title' => ['title'], 'image' => [],
+            'expires' => [],
+            'promotions' => ['promotion_expires_at' => 'Promoted'],
+            'stats' => ['views' => ['views'], 'enquiries' => ['enquiries']],
+            'view' => '/services/{id}', 'tab' => 'services',
+            'pause' => ['column' => 'status', 'paused' => 'paused', 'active' => 'active'],
+        ],
+        'buy-sell' => [
+            'label' => 'Buy & Sell', 'table' => 'buysell_adverts', 'pk' => 'id',
+            'owner' => 'customer', 'owner_column' => 'user_id',
+            'title' => ['title'], 'image' => ['images'],
+            'expires' => ['expires_at'],
+            'promotions' => ['promotion_end_date' => 'Promoted'],
+            'stats' => ['views' => ['views_count'], 'saves' => ['saves_count']],
+            'view' => '/item/{id}', 'tab' => 'buy-sell',
+            'pause' => ['column' => 'status', 'paused' => 'paused', 'active' => 'active'],
+        ],
+        'events-venues' => [
+            'label' => 'Event / venue', 'table' => 'events_venues_adverts', 'pk' => 'id',
+            'owner' => 'customer', 'owner_column' => 'user_id',
+            'title' => ['title', 'venue_name'], 'image' => ['main_image', 'images'],
+            'active_flag' => ['is_active'],
+            'expires' => ['expires_at', 'event_end_date'],
+            'promotions' => ['promotion_expires' => 'Promoted'],
+            'stats' => ['views' => ['views_count'], 'saves' => ['saves_count'], 'enquiries' => ['enquiries_count']],
+            'view' => '/events-venues/{slug}', 'tab' => 'events-venues',
+            'pause' => ['column' => 'is_active'],
+        ],
+        'resorts-travel' => [
+            'label' => 'Resort / travel', 'table' => 'resorts_travel_adverts', 'pk' => 'id',
+            'owner' => 'customer', 'owner_column' => 'user_id',
+            'title' => ['title', 'business_name'], 'image' => ['main_image', 'images'],
+            'active_flag' => ['is_active'],
+            'expires' => ['availability_end'],
+            'promotions' => [],
+            'stats' => [],
+            'view' => '/resorts-travel/{slug}', 'tab' => 'resorts-travel',
+            'pause' => ['column' => 'is_active'],
+        ],
+        'sponsored' => [
+            'label' => 'Sponsored advert', 'table' => 'sponsored_adverts', 'pk' => 'sponsored_advert_id',
+            'owner' => 'customer', 'owner_column' => 'created_by',
+            'title' => ['title'], 'image' => ['main_image'],
+            'active_flag' => ['is_active'], 'payment' => ['payment_status'],
+            'expires' => ['sponsorship_end_date'],
+            'promotions' => [],
+            'stats' => ['views' => ['views_count'], 'saves' => ['saves_count']],
+            'view' => '/sponsored-adverts/{slug}', 'tab' => 'sponsored',
+        ],
+        'featured' => [
+            'label' => 'Featured advert', 'table' => 'featured_adverts', 'pk' => 'id',
+            'owner' => 'customer', 'owner_column' => 'customer_id',
+            'title' => ['title'], 'image' => ['images'],
+            'active_flag' => ['is_active'], 'payment' => ['payment_status'],
+            'expires' => ['expires_at'],
+            'promotions' => [],
+            'stats' => ['views' => ['view_count', 'views_count'], 'saves' => ['save_count', 'saves_count']],
+            'view' => '/featured-adverts/{id}', 'tab' => 'featured',
+        ],
+        'promoted' => [
+            'label' => 'Promoted advert', 'table' => 'promoted_adverts', 'pk' => 'id',
+            'owner' => 'customer', 'owner_column' => 'user_id',
+            'title' => ['title'], 'image' => ['main_image'],
+            'active_flag' => ['is_active'],
+            'expires' => ['promotion_end'],
+            'promotions' => [],
+            'stats' => ['views' => ['views_count'], 'saves' => ['saves_count'], 'clicks' => ['clicks_count']],
+            'view' => '/promoted-adverts/{slug}', 'tab' => 'sponsored',
+        ],
+        'banners' => [
+            'label' => 'Banner ad', 'table' => 'banner_ads', 'pk' => 'id',
+            'owner' => 'customer', 'owner_column' => 'user_id',
+            'title' => ['title', 'business_name'], 'image' => ['banner_image'],
+            'active_flag' => ['is_active'],
+            'expires' => ['validity_end', 'promotion_end'],
+            'promotions' => [],
+            'stats' => ['views' => ['views_count'], 'clicks' => ['clicks_count']],
+            'view' => null, 'tab' => 'banners',
+            'pause' => ['column' => 'is_active'],
+        ],
+        'funding' => [
+            'label' => 'Funding project', 'table' => 'funding_projects', 'pk' => 'id',
+            'owner' => 'customer', 'owner_column' => 'customer_id',
+            'title' => ['title'], 'image' => ['cover_image'],
+            'active_flag' => ['is_active'],
+            'expires' => ['funding_ends_at', 'end_date'],
+            'promotions' => [],
+            'stats' => ['views' => ['views_count']],
+            'view' => '/funding/project/{id}', 'tab' => 'funding',
+        ],
+        'donations' => [
+            'label' => 'Donation campaign', 'table' => 'donations', 'pk' => 'id',
+            'owner' => 'customer', 'owner_column' => 'user_id',
+            'title' => ['title'], 'image' => ['cover_image', 'images'],
+            'active_flag' => ['is_active'],
+            'expires' => ['end_date', 'deadline'],
+            'promotions' => [],
+            'stats' => ['views' => ['views_count']],
+            'view' => '/donations/{id}', 'tab' => 'donations',
+        ],
+        'templates' => [
+            'label' => 'Template', 'table' => 'business_templates', 'pk' => 'id',
+            'owner' => 'customer', 'owner_column' => 'user_id',
+            'title' => ['title'], 'image' => ['preview_image'],
+            'expires' => [],
+            'promotions' => ['premium_until' => 'Premium'],
+            'stats' => ['views' => ['views']],
+            'view' => null, 'tab' => 'templates',
+        ],
+    ];
+
+    /** Status values that mean the owner switched the advert off. */
+    private const PAUSED_STATUSES = ['paused', 'inactive', 'disabled', 'draft'];
+
+    private const PENDING_STATUSES = ['pending', 'pending_payment', 'pending_review', 'awaiting_payment', 'unpaid', 'under_review', 'submitted'];
+
+    private const REJECTED_STATUSES = ['rejected', 'suspended', 'declined', 'blocked'];
+
+    private int $customerId;
+
+    private ?int $usersUserId;
+
+    /** @var array<string, string[]> */
+    private array $columnCache = [];
+
+    public function forCustomer(Customer $customer): self
+    {
+        $clone = clone $this;
+        $clone->customerId = (int) $customer->customer_id;
+        $clone->usersUserId = CommunityAuthHelper::usersUserId($customer, false);
+
+        return $clone;
+    }
+
+    public static function types(): array
+    {
+        return collect(self::SOURCES)->map(fn ($s, $key) => ['key' => $key, 'label' => $s['label'], 'tab' => $s['tab']])->values()->all();
+    }
+
+    public function all(): Collection
+    {
+        $rows = collect();
+        foreach (self::SOURCES as $type => $source) {
+            $rows = $rows->merge($this->fromSource($type, $source));
+        }
+
+        return $rows;
+    }
+
+    public function summary(Collection $rows): array
+    {
+        $sumStat = fn (string $key) => (int) $rows->sum(fn ($r) => $r['stats'][$key] ?? 0);
+
+        return [
+            'total' => $rows->count(),
+            'active' => $rows->where('state', 'active')->count(),
+            'expiring_soon' => $rows->where('expiring_soon', true)->count(),
+            'expired' => $rows->where('state', 'expired')->count(),
+            'paused' => $rows->where('state', 'paused')->count(),
+            'pending' => $rows->where('state', 'pending')->count(),
+            'views' => $sumStat('views'),
+            'saves' => $sumStat('saves'),
+            'enquiries' => $sumStat('enquiries') + $sumStat('applications'),
+            'clicks' => $sumStat('clicks'),
+        ];
+    }
+
+    /**
+     * Pause or re-activate one of the customer's own adverts.
+     *
+     * @return array{ok: bool, message: string}
+     */
+    public function setPaused(string $type, string $id, bool $pause): array
+    {
+        $source = self::SOURCES[$type] ?? null;
+        if (! $source || empty($source['pause']) || ! Schema::hasTable($source['table'])) {
+            return ['ok' => false, 'message' => 'This advert type cannot be paused here.'];
+        }
+
+        $row = $this->ownedQuery($type, $source)?->where($source['pk'], $id)->first();
+        if (! $row) {
+            return ['ok' => false, 'message' => 'Advert not found.'];
+        }
+
+        $current = $this->mapRow($type, $source, (array) $row);
+        if ($pause && ! in_array($current['state'], ['active'], true)) {
+            return ['ok' => false, 'message' => 'Only live adverts can be paused.'];
+        }
+        if (! $pause && $current['state'] !== 'paused') {
+            return ['ok' => false, 'message' => 'Only paused adverts can be re-activated.'];
+        }
+
+        $pauseConfig = $source['pause'];
+        $value = isset($pauseConfig['paused'])
+            ? ($pause ? $pauseConfig['paused'] : $pauseConfig['active'])
+            : ! $pause;
+
+        $update = [$pauseConfig['column'] => $value];
+        if (in_array('updated_at', $this->columns($source['table']), true)) {
+            $update['updated_at'] = now();
+        }
+
+        DB::table($source['table'])->where($source['pk'], $id)->update($update);
+
+        return ['ok' => true, 'message' => $pause ? 'Advert paused' : 'Advert is live again'];
+    }
+
+    // ------------------------------------------------------------------
+
+    private function fromSource(string $type, array $source): Collection
+    {
+        if (! Schema::hasTable($source['table'])) {
+            return collect();
+        }
+
+        try {
+            $query = $this->ownedQuery($type, $source);
+            if (! $query) {
+                return collect();
+            }
+
+            return $query->orderByDesc($source['pk'])->limit(500)->get()
+                ->map(fn ($row) => $this->mapRow($type, $source, (array) $row));
+        } catch (Throwable $e) {
+            report($e);
+
+            return collect();
+        }
+    }
+
+    private function ownedQuery(string $type, array $source)
+    {
+        $ownerId = $source['owner'] === 'users' ? $this->usersUserId : $this->customerId;
+        if (! $ownerId || ! in_array($source['owner_column'], $this->columns($source['table']), true)) {
+            return null;
+        }
+
+        $query = DB::table($source['table'])->where($source['owner_column'], $ownerId);
+        if (in_array('deleted_at', $this->columns($source['table']), true)) {
+            $query->whereNull('deleted_at');
+        }
+
+        return $query;
+    }
+
+    private function mapRow(string $type, array $source, array $row): array
+    {
+        $table = $source['table'];
+        $id = $row[$source['pk']] ?? null;
+        $now = CarbonImmutable::now();
+
+        $expiresAt = $this->firstDate($row, $source['expires'] ?? []);
+        $promotion = $this->activePromotion($row, $source['promotions'] ?? []);
+
+        $status = strtolower((string) ($this->firstValue($row, ['status', 'approval_status']) ?? ''));
+        $payment = strtolower((string) ($this->firstValue($row, $source['payment'] ?? []) ?? ''));
+        $activeFlag = $this->firstValue($row, $source['active_flag'] ?? []);
+
+        $state = 'active';
+        if (in_array($status, self::REJECTED_STATUSES, true)) {
+            $state = 'rejected';
+        } elseif ($status === 'sold' || ($row['sale_status'] ?? null) === 'sold') {
+            $state = 'sold';
+        } elseif ($expiresAt && $expiresAt->lt($now) || $status === 'expired') {
+            $state = 'expired';
+        } elseif (in_array($status, self::PENDING_STATUSES, true) || in_array($payment, ['pending', 'unpaid', 'failed'], true)) {
+            $state = 'pending';
+        } elseif (in_array($status, self::PAUSED_STATUSES, true) || ($activeFlag !== null && ! (bool) $activeFlag)) {
+            $state = 'paused';
+        }
+
+        $daysLeft = $expiresAt && $expiresAt->gte($now) ? (int) $now->startOfDay()->diffInDays($expiresAt->startOfDay()) : null;
+        $promoDaysLeft = $promotion ? (int) $now->startOfDay()->diffInDays($promotion['ends_at']->startOfDay()) : null;
+        $expiringSoon = $state === 'active' && (
+            ($daysLeft !== null && $daysLeft <= self::EXPIRING_DAYS)
+            || ($promoDaysLeft !== null && $promoDaysLeft <= self::EXPIRING_DAYS)
+        );
+
+        $stats = [];
+        foreach ($source['stats'] ?? [] as $key => $candidates) {
+            $value = $this->firstValue($row, $candidates);
+            if ($value !== null) {
+                $stats[$key] = (int) $value;
+            }
+        }
+
+        $slug = $row['slug'] ?? null;
+        $viewPath = $source['view'] ?? null;
+        if ($viewPath && str_contains($viewPath, '{slug}') && ! $slug) {
+            $viewPath = null;
+        }
+        if ($viewPath) {
+            $viewPath = str_replace(['{id}', '{slug}'], [(string) $id, (string) $slug], $viewPath);
+        }
+
+        $canPause = ! empty($source['pause']) && in_array($state, ['active', 'paused'], true);
+
+        return [
+            'key' => "{$type}:{$id}",
+            'id' => $id,
+            'type' => $type,
+            'type_label' => $source['label'],
+            'title' => $this->firstValue($row, $source['title']) ?: $source['label'].' #'.$id,
+            'image' => $this->imageFrom($this->firstValue($row, $source['image'] ?? [])),
+            'state' => $state,
+            'status_raw' => $status ?: null,
+            'created_at' => isset($row['created_at']) ? (string) $row['created_at'] : null,
+            'expires_at' => $expiresAt?->toDateString(),
+            'days_left' => $daysLeft,
+            'promotion' => $promotion ? [
+                'label' => $promotion['label'],
+                'ends_at' => $promotion['ends_at']->toDateString(),
+                'days_left' => $promoDaysLeft,
+            ] : null,
+            'expiring_soon' => $expiringSoon,
+            'stats' => $stats,
+            'view_path' => $viewPath,
+            'manage_path' => '/dashboard?tab='.$source['tab'].'&sub=table',
+            'can_pause' => $canPause,
+        ];
+    }
+
+    private function columns(string $table): array
+    {
+        return $this->columnCache[$table] ??= Schema::getColumnListing($table);
+    }
+
+    private function firstValue(array $row, array $candidates)
+    {
+        foreach ($candidates as $column) {
+            if (array_key_exists($column, $row) && $row[$column] !== null && $row[$column] !== '') {
+                return $row[$column];
+            }
+        }
+
+        return null;
+    }
+
+    private function firstDate(array $row, array $candidates): ?CarbonImmutable
+    {
+        foreach ($candidates as $column) {
+            if (! empty($row[$column])) {
+                try {
+                    return CarbonImmutable::parse($row[$column]);
+                } catch (Throwable) {
+                    continue;
+                }
+            }
+        }
+
+        return null;
+    }
+
+    /** The promotion (featured / sponsored / premium…) that is still running and ends soonest. */
+    private function activePromotion(array $row, array $promotions): ?array
+    {
+        $now = CarbonImmutable::now();
+        $best = null;
+        foreach ($promotions as $column => $label) {
+            if (empty($row[$column])) {
+                continue;
+            }
+            try {
+                $endsAt = CarbonImmutable::parse($row[$column]);
+            } catch (Throwable) {
+                continue;
+            }
+            if ($endsAt->lt($now)) {
+                continue;
+            }
+            if (! $best || $endsAt->lt($best['ends_at'])) {
+                $best = ['label' => $label, 'ends_at' => $endsAt];
+            }
+        }
+
+        return $best;
+    }
+
+    /** Image columns may hold a path, a URL, or a JSON array of either. */
+    private function imageFrom($value): ?string
+    {
+        if (! $value) {
+            return null;
+        }
+        if (is_string($value) && str_starts_with(trim($value), '[')) {
+            $decoded = json_decode($value, true);
+            $value = is_array($decoded) ? ($decoded[0] ?? null) : null;
+            if (is_array($value)) {
+                $value = $value['url'] ?? $value['path'] ?? null;
+            }
+        }
+
+        return is_string($value) && $value !== '' ? $value : null;
+    }
+}
