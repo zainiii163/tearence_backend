@@ -38,7 +38,8 @@ class BusinessDashboardStatsService
         $stats = $this->emptyStats();
         $business = $customerId ? CustomerBusiness::where('customer_id', $customerId)->first() : null;
 
-        $this->applyAffiliateStats($stats, $userId);
+        // Affiliate offers created through the API are owned by customer_id (JWT), not users.user_id
+        $this->applyAffiliateStats($stats, $customerId ?: $userId);
         $this->applyBusinessProfileStats($stats, $business);
         $this->applyCategoryListingCount($stats, $category, $customerId, $userId);
 

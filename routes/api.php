@@ -1646,6 +1646,9 @@ Route::group([
             // Applications
             Route::post('/business-offers/{offerId}/apply', [ApiAffiliateController::class, 'applyToPromote']);
             Route::get('/my-applications', [ApiAffiliateController::class, 'myApplications']);
+            Route::get('/my-promoters', [ApiAffiliateController::class, 'myPromoters']);
+            Route::get('/membership', [\App\Http\Controllers\Api\AffiliateMembershipController::class, 'show']);
+            Route::post('/membership', [\App\Http\Controllers\Api\AffiliateMembershipController::class, 'store']);
             
             // User's own content
             Route::get('/my-business-offers', [ApiAffiliateController::class, 'myBusinessOffers']);

@@ -13,6 +13,8 @@ use App\Models\AffiliateApplication;
 use App\Models\AffiliateHopClick;
 use App\Models\AffiliateHopConversion;
 use App\Models\AffiliatePayout;
+use App\Models\AffiliateMembership;
+use App\Services\AffiliateMembershipService;
 use App\Support\CryptoRails;
 use Illuminate\Http\Request;
 use Illuminate\Http\JsonResponse;
@@ -766,6 +768,9 @@ class AffiliateController extends Controller
 
     /**
      * Apply to promote a business affiliate offer.
+     *
+     * Only approved programme members can apply. WWA-group offers (is_platform_offer) unlock instantly;
+     * other businesses review each application before a hop link is issued.
      */
     public function applyToPromote(Request $request, string $offerId): JsonResponse
     {
@@ -789,15 +794,23 @@ class AffiliateController extends Controller
             ], 422);
         }
 
-        $socialLinks = collect($request->input('social_media_links', []))
-            ->filter(fn ($row) => is_array($row) && !empty($row['url']))
-            ->values()
-            ->all();
-        $websiteUrl = $request->input('website_url');
+        $customerId = (int) Auth::id();
+        $membership = AffiliateMembership::where('customer_id', $customerId)->first();
+        if (! $membership || ! $membership->isApproved()) {
+            return response()->json([
+                'success' => false,
+                'code' => 'membership_required',
+                'membership_status' => $membership?->status,
+                'message' => $membership && $membership->status === AffiliateMembership::STATUS_PENDING
+                    ? 'Your affiliate application is still being reviewed. You can apply to promote offers once it is approved.'
+                    : 'Join the affiliate programme from your dashboard first.',
+            ], 403);
+        }
 
         $offer = BusinessAffiliateOffer::findOrFail($offerId);
+        $isPlatform = (bool) $offer->is_platform_offer;
 
-        if ((int) $offer->user_id === (int) Auth::id()) {
+        if (! $isPlatform && (int) $offer->user_id === $customerId) {
             return response()->json([
                 'success' => false,
                 'message' => 'You cannot promote your own marketplace offer',
@@ -811,84 +824,85 @@ class AffiliateController extends Controller
             ], 422);
         }
 
-        // Check if user already applied
-        $existingApplication = AffiliateApplication::where('business_affiliate_offer_id', $offerId)
-            ->where('user_id', Auth::id())
+        // Fall back to the promoter's programme profile when the form leaves these empty.
+        $socialLinks = collect($request->input('social_media_links', []))
+            ->filter(fn ($row) => is_array($row) && ! empty($row['url']))
+            ->values()
+            ->all() ?: ($membership->social_media_links ?? []);
+        $details = [
+            'message' => $request->message,
+            'promotion_methods' => $request->promotion_methods ?: $membership->promotion_methods,
+            'audience_details' => $request->audience_details,
+            'website_url' => $request->input('website_url') ?: $membership->website_url,
+            'social_media_links' => $socialLinks,
+            'estimated_monthly_visitors' => $request->estimated_monthly_visitors ?? $membership->estimated_monthly_audience,
+        ];
+
+        $application = AffiliateApplication::where('business_affiliate_offer_id', $offerId)
+            ->where('user_id', $customerId)
             ->first();
+        $isNew = ! $application;
 
-        if ($existingApplication) {
-            if ($existingApplication->status === 'approved') {
-                $existingApplication->ensureTrackingCode();
-                $existingApplication->refresh();
-
-                return response()->json([
-                    'success' => true,
-                    'message' => 'You already promote this offer — here is your tracking link',
-                    'data' => $existingApplication->load('businessAffiliateOffer.affiliateCategory'),
-                ]);
-            }
-
-            if ($existingApplication->status === 'pending') {
-                // Instant hop-link marketplace: auto-approve pending joins
-                $existingApplication->update(['status' => 'approved', 'joined_at' => now()]);
-                $existingApplication->ensureTrackingCode();
-                $existingApplication->refresh();
-
-                return response()->json([
-                    'success' => true,
-                    'message' => 'You are now promoting this offer — hop link ready',
-                    'data' => $existingApplication->load('businessAffiliateOffer.affiliateCategory'),
-                ]);
-            }
-
-            // Rejected / withdrawn — allow re-apply and auto-approve for hop link
-            $existingApplication->update([
-                'message' => $request->message,
-                'promotion_methods' => $request->promotion_methods,
-                'audience_details' => $request->audience_details,
-                'website_url' => $websiteUrl,
-                'social_media_links' => $socialLinks,
-                'estimated_monthly_visitors' => $request->estimated_monthly_visitors,
-                'status' => 'approved',
-                'rejection_reason' => null,
-                'reviewed_at' => now(),
-                'reviewed_by' => null,
-                'approval_notes' => 'Auto-approved marketplace join',
-                'joined_at' => now(),
-            ]);
-            $existingApplication->ensureTrackingCode();
+        if ($application && $application->status === 'approved') {
+            $application->ensureTrackingCode();
 
             return response()->json([
                 'success' => true,
-                'message' => 'You are now promoting this offer — hop link ready',
-                'data' => $existingApplication->fresh()->load('businessAffiliateOffer.affiliateCategory'),
+                'message' => 'You already promote this offer — here is your hop link',
+                'data' => $application->fresh()->load('businessAffiliateOffer.affiliateCategory'),
             ]);
         }
 
-        $application = AffiliateApplication::create([
-            'business_affiliate_offer_id' => $offerId,
-            'user_id' => Auth::id(),
-            'message' => $request->message,
-            'promotion_methods' => $request->promotion_methods,
-            'audience_details' => $request->audience_details,
-            'website_url' => $websiteUrl,
-            'social_media_links' => $socialLinks,
-            'estimated_monthly_visitors' => $request->estimated_monthly_visitors,
-            // ClickBank-style: approve immediately and mint hop link
-            'status' => 'approved',
-            'joined_at' => now(),
-            'approval_notes' => 'Auto-approved marketplace join',
-        ]);
-        $application->ensureTrackingCode();
+        if ($application && $application->status === 'pending' && ! $isPlatform) {
+            $application->update($details);
 
-        // Increment applications count
-        $offer->increment('applications');
+            return response()->json([
+                'success' => true,
+                'message' => 'Your application is waiting for the business to review it',
+                'data' => $application->fresh()->load('businessAffiliateOffer.affiliateCategory'),
+            ]);
+        }
+
+        $application ??= new AffiliateApplication([
+            'business_affiliate_offer_id' => $offerId,
+            'user_id' => $customerId,
+        ]);
+        $application->fill($details + [
+            'status' => $isPlatform ? 'approved' : 'pending',
+            'rejection_reason' => null,
+            'reviewed_at' => $isPlatform ? now() : null,
+            'reviewed_by' => null,
+            'approval_notes' => $isPlatform ? 'Approved Worldwide Adverts affiliate' : null,
+            'joined_at' => $isPlatform ? now() : null,
+        ])->save();
+
+        if ($isNew) {
+            $offer->increment('applications');
+        }
+
+        if ($isPlatform) {
+            $application->ensureTrackingCode();
+
+            return response()->json([
+                'success' => true,
+                'message' => 'Hop link ready — start promoting',
+                'data' => $application->fresh()->load('businessAffiliateOffer.affiliateCategory'),
+            ], $isNew ? 201 : 200);
+        }
+
+        app(AffiliateMembershipService::class)->notify(
+            (int) $offer->user_id,
+            'affiliate_application_received',
+            'New affiliate application',
+            'Someone has applied to promote "'.$offer->product_service_title.'". Review their social media pages and accept or reject them in your Affiliates dashboard.',
+            ['offer_id' => $offer->id, 'application_id' => $application->id, 'link' => '/dashboard?tab=affiliates&sub=selling']
+        );
 
         return response()->json([
             'success' => true,
-            'message' => 'You are now promoting this offer — hop link ready',
+            'message' => 'Application sent — the business will review it and you will be notified',
             'data' => $application->fresh()->load('businessAffiliateOffer.affiliateCategory'),
-        ], 201);
+        ], $isNew ? 201 : 200);
     }
 
     /**
@@ -1105,6 +1119,75 @@ class AffiliateController extends Controller
     }
 
     /**
+     * Business owner: everyone promoting (or applying to promote) their offers, with clicks,
+     * attributed sales and the commission they have earned.
+     */
+    public function myPromoters(Request $request): JsonResponse
+    {
+        $offerIds = BusinessAffiliateOffer::where('user_id', Auth::id())->pluck('id');
+
+        $applications = AffiliateApplication::whereIn('business_affiliate_offer_id', $offerIds)
+            ->whereIn('status', ['approved', 'pending'])
+            ->with('businessAffiliateOffer:id,product_service_title,commission_type,commission_rate')
+            ->get();
+
+        $conversions = AffiliateHopConversion::whereIn('affiliate_application_id', $applications->pluck('id'))
+            ->get(['affiliate_application_id', 'sale_amount', 'commission_amount', 'status', 'created_at'])
+            ->groupBy('affiliate_application_id');
+
+        $customers = DB::table('customer')
+            ->whereIn('customer_id', $applications->pluck('user_id')->unique())
+            ->get(['customer_id', 'first_name', 'last_name', 'email'])
+            ->keyBy('customer_id');
+
+        $rows = $applications->map(function (AffiliateApplication $app) use ($conversions, $customers) {
+            $sales = $conversions->get($app->id, collect());
+            $customer = $customers->get($app->user_id);
+
+            return [
+                'application_id' => $app->id,
+                'status' => $app->status,
+                'promoter_id' => $app->user_id,
+                'promoter_name' => trim(($customer->first_name ?? '').' '.($customer->last_name ?? '')) ?: 'Promoter #'.$app->user_id,
+                'promoter_email' => $customer->email ?? null,
+                'social_media_links' => $app->social_media_links ?? [],
+                'website_url' => $app->website_url,
+                'offer_id' => $app->business_affiliate_offer_id,
+                'offer_title' => $app->businessAffiliateOffer?->product_service_title,
+                'commission' => $app->businessAffiliateOffer
+                    ? ($app->businessAffiliateOffer->commission_type === 'percentage'
+                        ? rtrim(rtrim((string) $app->businessAffiliateOffer->commission_rate, '0'), '.').'%'
+                        : (string) $app->businessAffiliateOffer->commission_rate)
+                    : null,
+                'clicks' => (int) $app->clicks_count,
+                'sales' => $sales->count(),
+                'sales_volume' => round((float) $sales->sum('sale_amount'), 2),
+                'commission_earned' => round((float) $sales->sum('commission_amount'), 2),
+                'last_sale_at' => optional($sales->max('created_at'))->toDateTimeString(),
+                'joined_at' => optional($app->joined_at)->toDateTimeString(),
+                'applied_at' => optional($app->created_at)->toDateTimeString(),
+            ];
+        })->sortByDesc('commission_earned')->values();
+
+        $approved = $rows->where('status', 'approved');
+
+        return response()->json([
+            'success' => true,
+            'data' => [
+                'summary' => [
+                    'promoters' => $approved->pluck('promoter_id')->unique()->count(),
+                    'pending_applications' => $rows->where('status', 'pending')->count(),
+                    'clicks' => (int) $approved->sum('clicks'),
+                    'sales' => (int) $approved->sum('sales'),
+                    'sales_volume' => round((float) $approved->sum('sales_volume'), 2),
+                    'commission_owed' => round((float) $approved->sum('commission_earned'), 2),
+                ],
+                'promoters' => $rows,
+            ],
+        ]);
+    }
+
+    /**
      * Business owner: approve an applicant → mint hop link.
      */
     public function approveApplication(Request $request, string $applicationId): JsonResponse
@@ -1118,6 +1201,14 @@ class AffiliateController extends Controller
 
         $application->approve(Auth::id(), $request->input('notes'));
         $application->refresh();
+
+        app(AffiliateMembershipService::class)->notify(
+            (int) $application->user_id,
+            'affiliate_application_approved',
+            'Affiliate application accepted',
+            'Your application to promote "'.$offer->product_service_title.'" was accepted. Your hop link is ready in your Affiliates dashboard.',
+            ['offer_id' => $offer->id, 'application_id' => $application->id, 'link' => '/dashboard?tab=affiliates&sub=promoting']
+        );
 
         return response()->json([
             'success' => true,
@@ -1139,6 +1230,14 @@ class AffiliateController extends Controller
         }
 
         $application->reject(Auth::id(), $request->input('reason'));
+
+        app(AffiliateMembershipService::class)->notify(
+            (int) $application->user_id,
+            'affiliate_application_rejected',
+            'Affiliate application not accepted',
+            'Your application to promote "'.$offer->product_service_title.'" was not accepted'.($request->input('reason') ? ': '.$request->input('reason') : '.'),
+            ['offer_id' => $offer->id, 'application_id' => $application->id, 'link' => '/dashboard?tab=affiliates&sub=promoting']
+        );
 
         return response()->json([
             'success' => true,
