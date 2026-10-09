@@ -150,11 +150,31 @@ class FundingProjectResource extends Resource
                             ->options([
                                 'donation' => 'Donation',
                                 'reward' => 'Reward-based',
-                                'equity' => 'Equity (future)',
-                                'loan' => 'Loan-based (future)',
+                                'equity' => 'Equity / shares',
+                                'loan' => 'Loan-based',
                                 'hybrid' => 'Hybrid',
                             ])
-                            ->required(),
+                            ->required()
+                            ->live(),
+                        Forms\Components\Fieldset::make('What backers get (shares)')
+                            ->visible(fn (Forms\Get $get) => in_array($get('funding_model'), ['equity', 'hybrid'], true))
+                            ->schema([
+                                Forms\Components\TextInput::make('equity_offered_percent')
+                                    ->label('Equity offered')
+                                    ->numeric()->minValue(0.01)->maxValue(100)->step(0.01)->suffix('%'),
+                                Forms\Components\TextInput::make('pre_money_valuation')
+                                    ->label('Pre-money valuation')->numeric()->prefix('$'),
+                                Forms\Components\TextInput::make('share_price')
+                                    ->label('Price per share')->numeric()->step(0.01)->prefix('$'),
+                            ])
+                            ->columns(3)
+                            ->columnSpanFull(),
+                        Forms\Components\Textarea::make('investor_returns')
+                            ->label('What backers get in return')
+                            ->helperText('Shown on the project page, e.g. shares, interest, perks or a thank-you.')
+                            ->rows(3)
+                            ->maxLength(3000)
+                            ->columnSpanFull(),
                         Forms\Components\Repeater::make('use_of_funds')
                             ->schema([
                                 Forms\Components\TextInput::make('item')->required(),
@@ -226,6 +246,24 @@ class FundingProjectResource extends Resource
                     ])
                     ->columns(2),
 
+                Forms\Components\Section::make('Escrow (funds held by WWA)')
+                    ->description('Backers pay Worldwide Adverts. Use the Release funds / Refund backers actions on the projects list to move the money.')
+                    ->schema([
+                        Forms\Components\Placeholder::make('funds_held_now')
+                            ->label('Held now')
+                            ->content(fn (?FundingProject $record) => $record ? '$' . number_format($record->heldAmount(), 2) : '—'),
+                        Forms\Components\Placeholder::make('funds_status_label')
+                            ->label('Status')
+                            ->content(fn (?FundingProject $record) => self::fundsStatusLabel($record?->funds_status)),
+                        Forms\Components\Placeholder::make('funds_released_summary')
+                            ->label('Released')
+                            ->content(fn (?FundingProject $record) => $record?->funds_released_at
+                                ? '$' . number_format((float) $record->funds_released_amount, 2) . ' on ' . $record->funds_released_at->format('d M Y') . ' by ' . $record->funds_released_by . ' (ref ' . $record->payout_reference . ')'
+                                : '—'),
+                    ])
+                    ->columns(3)
+                    ->visibleOn(['edit', 'view']),
+
                 Forms\Components\Section::make('Project Status & Promotion')
                     ->schema([
                         Forms\Components\DatePicker::make('funding_starts_at')
@@ -296,6 +334,20 @@ class FundingProjectResource extends Resource
                         $record->funding_percentage >= 100 ? 'success' :
                         ($record->funding_percentage >= 50 ? 'warning' : 'danger')
                     ),
+                Tables\Columns\TextColumn::make('funds_held')
+                    ->label('Held by WWA')
+                    ->money()
+                    ->getStateUsing(fn (FundingProject $record): float => $record->heldAmount()),
+                Tables\Columns\TextColumn::make('funds_status')
+                    ->label('Funds')
+                    ->badge()
+                    ->formatStateUsing(fn (?string $state) => self::fundsStatusLabel($state))
+                    ->color(fn (?string $state): string => match ($state) {
+                        FundingProject::FUNDS_TARGET_REACHED => 'warning',
+                        FundingProject::FUNDS_RELEASED => 'success',
+                        FundingProject::FUNDS_REFUNDED => 'danger',
+                        default => 'gray',
+                    }),
                 Tables\Columns\TextColumn::make('backer_count')
                     ->numeric()
                     ->getStateUsing(fn (FundingProject $record): int => (int) $record->backer_count)
@@ -328,6 +380,14 @@ class FundingProjectResource extends Resource
                     ->toggleable(isToggledHiddenByDefault: true),
             ])
             ->filters([
+                Tables\Filters\SelectFilter::make('funds_status')
+                    ->label('Funds')
+                    ->options([
+                        FundingProject::FUNDS_COLLECTING => 'Collecting',
+                        FundingProject::FUNDS_TARGET_REACHED => 'Target reached – ready to release',
+                        FundingProject::FUNDS_RELEASED => 'Released',
+                        FundingProject::FUNDS_REFUNDED => 'Refunded',
+                    ]),
                 Tables\Filters\SelectFilter::make('project_type')
                     ->options([
                         'personal' => 'Personal Project',
@@ -387,6 +447,48 @@ class FundingProjectResource extends Resource
                     }),
             ])
             ->actions([
+                Tables\Actions\Action::make('release_funds')
+                    ->label('Release funds')
+                    ->icon('heroicon-o-banknotes')
+                    ->color('success')
+                    ->visible(fn (FundingProject $record) => $record->canReleaseFunds())
+                    ->modalHeading(fn (FundingProject $record) => 'Release $' . number_format($record->heldAmount(), 2) . ' to the creator?')
+                    ->modalDescription('Only do this after you have paid the creator. It marks every held pledge as released and cannot be undone.')
+                    ->form([
+                        Forms\Components\TextInput::make('payout_reference')
+                            ->label('Payout reference (bank / PayPal transaction)')
+                            ->required()
+                            ->maxLength(255),
+                        Forms\Components\Textarea::make('notes')->rows(2),
+                    ])
+                    ->action(function (FundingProject $record, array $data) {
+                        $amount = $record->releaseFunds(
+                            auth()->user()?->email ?? 'admin',
+                            $data['payout_reference'],
+                            $data['notes'] ?? null
+                        );
+                        \Filament\Notifications\Notification::make()
+                            ->title('Released $' . number_format($amount, 2))
+                            ->success()
+                            ->send();
+                    }),
+                Tables\Actions\Action::make('refund_backers')
+                    ->label('Refund backers')
+                    ->icon('heroicon-o-arrow-uturn-left')
+                    ->color('danger')
+                    ->visible(fn (FundingProject $record) => $record->canRefundBackers())
+                    ->modalHeading(fn (FundingProject $record) => 'Refund $' . number_format($record->heldAmount(), 2) . ' to backers?')
+                    ->modalDescription('Use when the target was missed or the campaign is cancelled. Refund each backer in PayPal first; this records the refunds and closes the campaign.')
+                    ->form([
+                        Forms\Components\Textarea::make('notes')->label('Reason')->required()->rows(2),
+                    ])
+                    ->action(function (FundingProject $record, array $data) {
+                        $amount = $record->refundBackers(auth()->user()?->email ?? 'admin', $data['notes']);
+                        \Filament\Notifications\Notification::make()
+                            ->title('Recorded refunds of $' . number_format($amount, 2))
+                            ->success()
+                            ->send();
+                    }),
                 Tables\Actions\ViewAction::make(),
                 Tables\Actions\EditAction::make(),
                 Tables\Actions\DeleteAction::make()
@@ -426,6 +528,16 @@ class FundingProjectResource extends Resource
             ->emptyStateActions([
                 Tables\Actions\CreateAction::make(),
             ]);
+    }
+
+    public static function fundsStatusLabel(?string $status): string
+    {
+        return match ($status) {
+            FundingProject::FUNDS_TARGET_REACHED => 'Target reached – ready to release',
+            FundingProject::FUNDS_RELEASED => 'Released to creator',
+            FundingProject::FUNDS_REFUNDED => 'Refunded to backers',
+            default => 'Collecting (held)',
+        };
     }
 
     public static function getRelations(): array

@@ -15,6 +15,9 @@ use Carbon\Carbon;
 
 class FundingProjectController extends Controller
 {
+    /** Escrow payout details and KYC files never go to the public API. */
+    private const ADMIN_ONLY_FIELDS = ['payout_reference', 'funds_admin_notes', 'funds_released_by', 'verification_documents'];
+
     public function index(Request $request)
     {
         $query = FundingProject::query()->where('is_active', true);
@@ -48,6 +51,7 @@ class FundingProjectController extends Controller
         }
 
         $projects = $query->paginate($request->per_page ?? 12);
+        $projects->getCollection()->each->makeHidden(self::ADMIN_ONLY_FIELDS);
 
         return response()->json([
             'success' => true,
@@ -57,19 +61,33 @@ class FundingProjectController extends Controller
 
     public function show($id)
     {
+        // Cards link by slug; older links and the dashboard use the numeric id.
         $project = FundingProject::with([
-            'customer:customer_id,first_name,last_name,email',
+            'customer:customer_id,first_name,last_name',
             'rewards',
             'pledges' => function ($query) {
                 $query->where('status', 'completed')
                     ->where('is_anonymous', false)
+                    ->select('id', 'customer_id', 'funding_project_id', 'funding_reward_id', 'amount', 'currency', 'status', 'created_at')
                     ->with('customer:customer_id,first_name,last_name')
                     ->latest()
                     ->limit(10);
             }
-        ])->findOrFail($id);
+        ])
+            ->where(fn ($q) => ctype_digit((string) $id)
+                ? $q->where('id', (int) $id)->orWhere('slug', $id)
+                : $q->where('slug', $id))
+            ->firstOrFail();
+
+        $isOwner = Auth::id() && (int) $project->customer_id === (int) Auth::id();
+        if (! $project->is_active && ! $isOwner) {
+            abort(404);
+        }
 
         $project->increment('views_count');
+        // Escrow is shown publicly as a status and amount held; payout details stay admin-only.
+        $project->makeHidden(self::ADMIN_ONLY_FIELDS);
+        $project->setAttribute('funds_held', $project->heldAmount());
 
         // Expose customer as `user` for older clients
         if ($project->relationLoaded('customer')) {
@@ -105,6 +123,10 @@ class FundingProjectController extends Controller
             'currency' => 'required|string|size:3',
             'minimum_contribution' => 'required|numeric|min:1',
             'funding_model' => 'required|in:donation,reward,equity,loan,hybrid',
+            'equity_offered_percent' => 'nullable|numeric|min:0.01|max:100|required_if:funding_model,equity',
+            'pre_money_valuation' => 'nullable|numeric|min:0',
+            'share_price' => 'nullable|numeric|min:0',
+            'investor_returns' => 'nullable|string|max:3000',
             'use_of_funds' => 'nullable|string',
             'milestones' => 'nullable|string',
             'country' => 'required|string|max:100',
@@ -278,6 +300,10 @@ class FundingProjectController extends Controller
             'funding_goal' => 'sometimes|numeric|min:1',
             'minimum_contribution' => 'sometimes|numeric|min:1',
             'funding_model' => 'sometimes|in:donation,reward,equity,loan,hybrid',
+            'equity_offered_percent' => 'nullable|numeric|min:0.01|max:100',
+            'pre_money_valuation' => 'nullable|numeric|min:0',
+            'share_price' => 'nullable|numeric|min:0',
+            'investor_returns' => 'nullable|string|max:3000',
             'use_of_funds' => 'sometimes|string',
             'milestones' => 'sometimes|string',
             'team_members' => 'sometimes|string',
@@ -482,6 +508,8 @@ class FundingProjectController extends Controller
                                  ->latest('published_at')
                                  ->paginate(12);
 
+        $projects->getCollection()->each->makeHidden(self::ADMIN_ONLY_FIELDS);
+
         return response()->json([
             'success' => true,
             'data' => $projects
@@ -496,6 +524,8 @@ class FundingProjectController extends Controller
                                  ->orderBy('current_funded', 'desc')
                                  ->paginate(12);
 
+        $projects->getCollection()->each->makeHidden(self::ADMIN_ONLY_FIELDS);
+
         return response()->json([
             'success' => true,
             'data' => $projects
@@ -509,6 +539,8 @@ class FundingProjectController extends Controller
                                  ->where('funding_deadline', '>', now())
                                  ->orderBy('funding_deadline', 'asc')
                                  ->paginate(12);
+
+        $projects->getCollection()->each->makeHidden(self::ADMIN_ONLY_FIELDS);
 
         return response()->json([
             'success' => true,
@@ -743,6 +775,10 @@ class FundingProjectController extends Controller
                 'currency' => 'sometimes|in:USD,GBP,EUR,AUD,CAD,INR',
                 'minimum_contribution' => 'sometimes|numeric|min:1',
                 'funding_model' => 'sometimes|in:donation,reward,equity,loan,hybrid',
+                'equity_offered_percent' => 'nullable|numeric|min:0.01|max:100',
+                'pre_money_valuation' => 'nullable|numeric|min:0',
+                'share_price' => 'nullable|numeric|min:0',
+                'investor_returns' => 'nullable|string|max:3000',
                 'country' => 'sometimes|string|max:100',
                 'city' => 'sometimes|string|max:100',
                 'is_active' => 'sometimes|boolean',

@@ -7,6 +7,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 
 class FundingProject extends Model
@@ -57,7 +58,23 @@ class FundingProject extends Model
         'forecasts',
         'risk_disclosures',
         'slug',
+        'equity_offered_percent',
+        'pre_money_valuation',
+        'share_price',
+        'investor_returns',
+        'funds_status',
+        'funds_released_amount',
+        'funds_released_at',
+        'funds_released_by',
+        'payout_reference',
+        'funds_admin_notes',
     ];
+
+    /** Escrow states: backers' money is held by WWA until an admin releases or refunds it. */
+    public const FUNDS_COLLECTING = 'collecting';
+    public const FUNDS_TARGET_REACHED = 'target_reached';
+    public const FUNDS_RELEASED = 'released';
+    public const FUNDS_REFUNDED = 'refunded';
 
     protected $casts = [
         'additional_images' => 'array',
@@ -76,6 +93,11 @@ class FundingProject extends Model
         'current_funded' => 'decimal:2',
         'funding_deadline' => 'datetime',
         'published_at' => 'datetime',
+        'equity_offered_percent' => 'decimal:2',
+        'pre_money_valuation' => 'decimal:2',
+        'share_price' => 'decimal:2',
+        'funds_released_amount' => 'decimal:2',
+        'funds_released_at' => 'datetime',
     ];
 
     public function customer(): BelongsTo
@@ -183,5 +205,90 @@ class FundingProject extends Model
         return $this->pledges()
             ->where('status', 'completed')
             ->count();
+    }
+
+    /** Paid pledges WWA is still holding for this project (real money, not the display total). */
+    public function heldAmount(): float
+    {
+        return (float) $this->pledges()
+            ->where('status', 'completed')
+            ->where('escrow_status', 'held')
+            ->sum('amount');
+    }
+
+    public function canReleaseFunds(): bool
+    {
+        return $this->funds_status === self::FUNDS_TARGET_REACHED && $this->heldAmount() > 0;
+    }
+
+    public function canRefundBackers(): bool
+    {
+        return in_array($this->funds_status, [self::FUNDS_COLLECTING, self::FUNDS_TARGET_REACHED, null], true)
+            && $this->heldAmount() > 0;
+    }
+
+    /** Move to target_reached once paid pledges cover the goal. Never moves backwards. */
+    public function syncFundsStatus(): void
+    {
+        $status = $this->funds_status ?: self::FUNDS_COLLECTING;
+        $goal = (float) $this->funding_goal;
+        if ($status === self::FUNDS_COLLECTING && $goal > 0 && $this->getCompletedPledgesAmount() >= $goal) {
+            $this->update(['funds_status' => self::FUNDS_TARGET_REACHED]);
+        }
+    }
+
+    /**
+     * Admin has paid the held money to the creator (outside the app, e.g. bank/PayPal payout)
+     * and records it here. Returns the amount released.
+     */
+    public function releaseFunds(string $releasedBy, string $payoutReference, ?string $notes = null): float
+    {
+        if (! $this->canReleaseFunds()) {
+            throw new \RuntimeException('Funds can only be released once the target is reached.');
+        }
+
+        return DB::transaction(function () use ($releasedBy, $payoutReference, $notes) {
+            $amount = $this->heldAmount();
+            $this->pledges()
+                ->where('status', 'completed')
+                ->where('escrow_status', 'held')
+                ->update(['escrow_status' => 'released', 'escrow_released_at' => now()]);
+
+            $this->update([
+                'funds_status' => self::FUNDS_RELEASED,
+                'funds_released_amount' => $amount,
+                'funds_released_at' => now(),
+                'funds_released_by' => $releasedBy,
+                'payout_reference' => $payoutReference,
+                'funds_admin_notes' => $notes,
+            ]);
+
+            return $amount;
+        });
+    }
+
+    /** Admin refunded every held pledge (target missed or campaign cancelled). */
+    public function refundBackers(string $refundedBy, ?string $notes = null): float
+    {
+        if (! $this->canRefundBackers()) {
+            throw new \RuntimeException('There are no held funds to refund.');
+        }
+
+        return DB::transaction(function () use ($refundedBy, $notes) {
+            $amount = $this->heldAmount();
+            $this->pledges()
+                ->where('status', 'completed')
+                ->where('escrow_status', 'held')
+                ->update(['escrow_status' => 'refunded', 'status' => 'refunded', 'refunded_at' => now()]);
+
+            $this->update([
+                'funds_status' => self::FUNDS_REFUNDED,
+                'funds_released_by' => $refundedBy,
+                'funds_admin_notes' => $notes,
+                'is_active' => false,
+            ]);
+
+            return $amount;
+        });
     }
 }

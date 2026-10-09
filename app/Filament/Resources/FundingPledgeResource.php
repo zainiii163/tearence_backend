@@ -71,11 +71,23 @@ class FundingPledgeResource extends Resource
                 Tables\Columns\TextColumn::make('fundingProject.title')->searchable(),
                 Tables\Columns\TextColumn::make('amount')->money(),
                 Tables\Columns\TextColumn::make('status')->badge(),
+                Tables\Columns\TextColumn::make('escrow_status')
+                    ->label('Escrow')
+                    ->badge()
+                    ->color(fn (?string $state): string => match ($state) {
+                        'held' => 'warning',
+                        'released' => 'success',
+                        'refunded' => 'danger',
+                        default => 'gray',
+                    }),
                 Tables\Columns\IconColumn::make('is_anonymous')->boolean(),
                 Tables\Columns\TextColumn::make('created_at')->dateTime()->sortable(),
             ])
             ->filters([
                 Tables\Filters\SelectFilter::make('status'),
+                Tables\Filters\SelectFilter::make('escrow_status')
+                    ->label('Escrow')
+                    ->options(['held' => 'Held', 'released' => 'Released', 'refunded' => 'Refunded']),
                 Tables\Filters\TernaryFilter::make('is_anonymous'),
             ])
             ->actions([

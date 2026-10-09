@@ -22,12 +22,17 @@ class FundingPledge extends Model
         'notes',
         'is_anonymous',
         'completed_at',
+        'escrow_status',
+        'escrow_released_at',
+        'refunded_at',
     ];
 
     protected $casts = [
         'amount' => 'decimal:2',
         'is_anonymous' => 'boolean',
         'completed_at' => 'datetime',
+        'escrow_released_at' => 'datetime',
+        'refunded_at' => 'datetime',
     ];
 
     public function customer(): BelongsTo

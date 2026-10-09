@@ -147,6 +147,8 @@ class FundingPledgeController extends Controller
                 'transaction_id' => $payload['payment_id'],
                 'payment_method' => $payload['payment_method'] ?? 'paypal',
                 'completed_at' => now(),
+                // WWA holds the money until an admin releases it to the creator
+                'escrow_status' => 'held',
             ]);
 
             if ($pledge->funding_reward_id && $pledge->reward) {
@@ -160,6 +162,7 @@ class FundingPledgeController extends Controller
             if ($project->fresh()->isFunded() && $project->status === 'active') {
                 $project->update(['status' => 'funded']);
             }
+            $project->fresh()->syncFundsStatus();
         });
 
         $this->recordOtherMoneyFlow(
@@ -220,10 +223,11 @@ class FundingPledgeController extends Controller
         $pledge = FundingPledge::with('fundingProject')->findOrFail($pledgeId);
         $project = $pledge->fundingProject;
 
-        $isProjectOwner = $project && (int) $project->customer_id === (int) Auth::id();
+        // Admin only: creators marking their own pledges "completed" inflated the raised
+        // total without any payment reaching WWA's escrow.
         $isAdmin = Auth::user() && method_exists(Auth::user(), 'isAdmin') && Auth::user()->isAdmin();
 
-        if (!$isProjectOwner && !$isAdmin) {
+        if (!$isAdmin) {
             return response()->json([
                 'success' => false,
                 'message' => 'Unauthorized'
@@ -247,6 +251,7 @@ class FundingPledgeController extends Controller
 
         if ($data['status'] === 'completed' && $pledge->status !== 'completed') {
             $data['completed_at'] = now();
+            $data['escrow_status'] = 'held';
 
             if ($pledge->funding_reward_id && $pledge->reward) {
                 $pledge->reward->increment('claimed_count');
@@ -257,6 +262,7 @@ class FundingPledgeController extends Controller
         }
 
         $pledge->update($data);
+        $project?->fresh()->syncFundsStatus();
 
         return response()->json([
             'success' => true,
