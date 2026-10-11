@@ -38,6 +38,9 @@ class FundingProjectController extends Controller
             $query->where('funding_model', $request->funding_model);
         }
 
+        // Paid tiers (featured / promoted / sponsored) always list first, then the chosen sort
+        $query->orderByRaw('(COALESCE(is_featured, 0) + COALESCE(is_promoted, 0) + COALESCE(is_sponsored, 0)) > 0 DESC');
+
         $sort = $request->sort ?? 'latest';
         switch ($sort) {
             case 'trending':

@@ -459,7 +459,8 @@ class CrossPromotionFeedService
                     'main_image' => $ad->main_image ?? $ad->image ?? null,
                     'views_count' => $ad->views ?? $ad->views_count ?? 0,
                     'category_name' => $ad->category?->name ?? 'Buy & Sell',
-                    'href' => '/buy-sell/' . ($ad->slug ?: $ad->id),
+                    // Buy & Sell adverts open at /item/{id} on the frontend
+                    'href' => '/item/' . $ad->id,
                     'created_at' => optional($ad->created_at)?->toIso8601String(),
                     'badge' => $this->badgeFor($mode),
                 ]);
