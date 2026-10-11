@@ -11,6 +11,7 @@ use App\Models\CommunityPost;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Support\Str;
+use App\Support\CommunityMembership;
 
 class CommentController extends Controller
 {
@@ -88,6 +89,17 @@ class CommentController extends Controller
                 'success' => false,
                 'message' => 'Could not resolve a Social Hub user profile for this account.',
             ], 422);
+        }
+
+        // Only members of the post's community / group can take part in the discussion
+        $postCommunityIds = $post->communities()->pluck('communities.community_id')->all();
+        if ($postCommunityIds && ! CommunityMembership::memberOf($usersUserId, $postCommunityIds)) {
+            return response()->json([
+                'success' => false,
+                'code' => 'membership_required',
+                'community_ids' => $postCommunityIds,
+                'message' => 'Join this group to comment on its posts.',
+            ], 403);
         }
 
         try {

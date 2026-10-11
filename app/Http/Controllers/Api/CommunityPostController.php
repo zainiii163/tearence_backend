@@ -16,6 +16,7 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Support\Str;
 use Illuminate\Support\Facades\Storage;
+use App\Support\CommunityMembership;
 
 class CommunityPostController extends Controller
 {
@@ -229,8 +230,18 @@ class CommunityPostController extends Controller
                 ]);
             }
 
-            $query->whereHas('communities', function ($q) use ($communityIds) {
-                $q->whereIn('communities.community_id', $communityIds);
+            // Members see everything from their groups; followers only see a group's trending posts
+            $memberIds = CommunityMembership::memberOf($user->user_id ?? null, $communityIds);
+            $followOnlyIds = array_values(array_diff($communityIds, $memberIds));
+            $trendingIds = CommunityMembership::trendingPostIds($followOnlyIds);
+
+            $query->where(function ($q) use ($memberIds, $trendingIds) {
+                $q->whereHas('communities', function ($c) use ($memberIds) {
+                    $c->whereIn('communities.community_id', $memberIds ?: ['__none__']);
+                });
+                if ($trendingIds) {
+                    $q->orWhereIn('community_posts.post_id', $trendingIds);
+                }
             });
 
             $query->newest();
@@ -444,6 +455,21 @@ class CommunityPostController extends Controller
                     : $firstMessage,
                 'errors' => $errors
             ], 422);
+        }
+
+        // Only members of a community / group can post in it
+        $posterId = CommunityAuthHelper::usersUserId(null, false);
+        $requested = array_values(array_unique((array) $request->input('community_ids', [])));
+        $missing = array_diff($requested, CommunityMembership::memberOf($posterId, $requested));
+        if ($missing) {
+            $names = \App\Models\Community::whereIn('community_id', $missing)->pluck('name')->implode(', ');
+
+            return response()->json([
+                'success' => false,
+                'code' => 'membership_required',
+                'community_ids' => array_values($missing),
+                'message' => 'Join '.($names ?: 'this group').' to post there.',
+            ], 403);
         }
 
         $isPoll = $request->boolean('is_poll')

@@ -9,7 +9,9 @@ use App\Models\CommunityMember;
 use App\Models\CommunityFollow;
 use App\Models\Category;
 use App\Models\CustomerBusiness;
+use App\Support\CommunityMembership;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Facades\Validator;
@@ -87,6 +89,19 @@ class CommunityController extends Controller
         $communities = $query->with(['category', 'creator'])
                             ->paginate($request->get('per_page', 20));
 
+        // Join / follow state so feed cards show the right buttons
+        $flags = CommunityMembership::viewerFlags(
+            CommunityAuthHelper::usersUserId(null, false),
+            $communities->getCollection()->pluck('community_id')->all()
+        );
+        $communities->getCollection()->transform(function ($community) use ($flags) {
+            foreach ($flags[$community->community_id] ?? [] as $key => $value) {
+                $community->{$key} = $value;
+            }
+
+            return $community;
+        });
+
         return response()->json([
             'success' => true,
             'data' => $communities
@@ -159,6 +174,25 @@ class CommunityController extends Controller
                               ->firstOrFail();
 
         $payload = $community->toArray();
+
+        // Viewer state and page stats for Join / Follow / Like / Reviews
+        $viewerId = CommunityAuthHelper::usersUserId(null, false);
+        $payload += CommunityMembership::viewerFlags($viewerId, [$community->community_id])[$community->community_id];
+        $payload['followers_count'] = Schema::hasTable('community_follows')
+            ? DB::table('community_follows')->where('community_id', $community->community_id)->count()
+            : 0;
+        $payload['likes_count'] = Schema::hasTable('community_likes')
+            ? DB::table('community_likes')->where('community_id', $community->community_id)->count()
+            : 0;
+        if (Schema::hasTable('site_reviews')) {
+            $reviews = DB::table('site_reviews')
+                ->where('reviewable_type', 'community')
+                ->where('reviewable_id', $community->community_id)
+                ->where('status', 'approved');
+            $payload['reviews_count'] = (clone $reviews)->count();
+            $payload['average_rating'] = round((float) (clone $reviews)->avg('rating'), 1);
+        }
+
         if ($community->relationLoaded('business') && $community->business) {
             $payload['business'] = [
                 'id' => $community->business->id,
@@ -589,6 +623,54 @@ class CommunityController extends Controller
         return response()->json([
             'success' => true,
             'message' => 'Successfully unfollowed the Social Hub group'
+        ]);
+    }
+
+    /**
+     * Like a community / group page.
+     */
+    public function like($id)
+    {
+        return $this->setLiked($id, true);
+    }
+
+    /**
+     * Remove a like from a community / group page.
+     */
+    public function unlike($id)
+    {
+        return $this->setLiked($id, false);
+    }
+
+    private function setLiked(string $id, bool $liked)
+    {
+        $community = CommunityMembership::findCommunity($id);
+        if (! $community) {
+            return response()->json(['success' => false, 'message' => 'Community not found'], 404);
+        }
+
+        $userId = CommunityAuthHelper::usersUserId();
+        if (! $userId) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Could not resolve a Social Hub user profile for this account.',
+            ], 422);
+        }
+
+        $match = ['community_id' => $community->community_id, 'user_id' => $userId];
+        if ($liked) {
+            DB::table('community_likes')->updateOrInsert($match, ['updated_at' => now(), 'created_at' => now()]);
+        } else {
+            DB::table('community_likes')->where($match)->delete();
+        }
+
+        return response()->json([
+            'success' => true,
+            'message' => $liked ? 'You like this page' : 'Like removed',
+            'data' => [
+                'is_liked' => $liked,
+                'likes_count' => DB::table('community_likes')->where('community_id', $community->community_id)->count(),
+            ],
         ]);
     }
 

@@ -9,6 +9,8 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Schema;
+use App\Helpers\CommunityAuthHelper;
+use App\Support\CommunityMembership;
 
 /**
  * Polymorphic ratings/reviews used across WWA marketplaces.
@@ -36,6 +38,8 @@ class SiteReviewController extends Controller
         'image' => 'image',
         'job' => 'job',
         'vehicle' => 'vehicle',
+        'community' => 'community',
+        'group' => 'community',
     ];
 
     public function index(Request $request, string $type, string $id): JsonResponse
@@ -99,6 +103,18 @@ class SiteReviewController extends Controller
         $customerId = $user->customer_id ?? $user->getKey();
         if (! $customerId) {
             return response()->json(['success' => false, 'message' => 'Sign in to leave a review'], 401);
+        }
+
+        // Social Hub: only members of a community / group can rate and review it
+        if ($resolved === 'community') {
+            $community = CommunityMembership::findCommunity($id);
+            if (! $community) {
+                return response()->json(['success' => false, 'message' => 'Community not found'], 404);
+            }
+            if (! CommunityMembership::isMember(CommunityAuthHelper::usersUserId($user, false), $community->community_id)) {
+                return response()->json(['success' => false, 'message' => 'Join this group to rate and review it.'], 403);
+            }
+            $id = $community->community_id;
         }
 
         $authorName = $request->input('author_name')

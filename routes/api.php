@@ -3738,6 +3738,8 @@ Route::group([
             Route::post('/{id}/leave', [CommunityController::class, 'leave']);
             Route::post('/{id}/follow', [CommunityController::class, 'follow']);
             Route::post('/{id}/unfollow', [CommunityController::class, 'unfollow']);
+            Route::post('/{id}/like', [CommunityController::class, 'like']);
+            Route::post('/{id}/unlike', [CommunityController::class, 'unlike']);
         });
 
         Route::get('/{id}', [CommunityController::class, 'show']);
