@@ -79,6 +79,18 @@ class CommunityController extends Controller
         }
 
         // Search
+        // Groups vs pages (business / person / cause / charity)
+        if (Schema::hasColumn('communities', 'kind') && in_array($request->query('kind'), ['group', 'page'], true)) {
+            if ($request->query('kind') === 'page') {
+                $query->where('kind', 'page');
+            } else {
+                $query->where(fn ($q) => $q->where('kind', 'group')->orWhereNull('kind'));
+            }
+        }
+        if ($request->filled('page_type') && Schema::hasColumn('communities', 'page_type')) {
+            $query->where('page_type', $request->query('page_type'));
+        }
+
         if ($request->has('search')) {
             $query->where(function ($q) use ($request) {
                 $q->where('name', 'like', '%' . $request->search . '%')
@@ -178,6 +190,8 @@ class CommunityController extends Controller
         // Viewer state and page stats for Join / Follow / Like / Reviews
         $viewerId = CommunityAuthHelper::usersUserId(null, false);
         $payload += CommunityMembership::viewerFlags($viewerId, [$community->community_id])[$community->community_id];
+        $payload['kind'] = $community->kind ?: 'group';
+        $payload['can_post'] = CommunityMembership::canPost($viewerId, $community);
         $payload['followers_count'] = Schema::hasTable('community_follows')
             ? DB::table('community_follows')->where('community_id', $community->community_id)->count()
             : 0;
@@ -235,6 +249,10 @@ class CommunityController extends Controller
             'beginner_friendly' => 'boolean',
             'rules' => 'nullable',
             'is_private' => 'nullable|boolean',
+            'kind' => 'nullable|in:group,page',
+            'page_type' => 'nullable|required_if:kind,page|in:'.implode(',', Community::PAGE_TYPES),
+            'cta_label' => 'nullable|string|max:60',
+            'cta_url' => 'nullable|url|max:500',
         ]);
 
         if ($validator->fails()) {
@@ -290,7 +308,11 @@ class CommunityController extends Controller
             'beginner_friendly' => $request->boolean('beginner_friendly', false),
             'rules' => $rules,
             'created_by' => $userId,
-            'members_count' => 1,
+            'members_count' => $request->input('kind') === Community::KIND_PAGE ? 0 : 1,
+            'kind' => $request->input('kind') === Community::KIND_PAGE ? Community::KIND_PAGE : Community::KIND_GROUP,
+            'page_type' => $request->input('kind') === Community::KIND_PAGE ? $request->input('page_type') : null,
+            'cta_label' => $request->input('cta_label') ?: null,
+            'cta_url' => $request->input('cta_url') ?: null,
         ]);
 
         // Add creator as admin member + auto-follow for Following feed
@@ -467,6 +489,13 @@ class CommunityController extends Controller
         $community = Community::where('community_id', $id)
             ->orWhere('slug', $id)
             ->firstOrFail();
+
+        if ($community->isPage()) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Pages are run by their owner — follow this page to get its updates.',
+            ], 422);
+        }
 
         $userId = CommunityAuthHelper::usersUserId();
         if (!$userId) {
@@ -755,81 +784,29 @@ class CommunityController extends Controller
             ], 403);
         }
 
-        $community = Community::where('business_id', $business->id)->first();
-        if ($community) {
-            return response()->json([
-                'success' => true,
-                'data' => $this->formatBusinessCommunity($community->load(['category', 'creator', 'business'])),
-                'created' => false,
-            ]);
-        }
-
-        $baseName = trim($business->business_name ?: 'Business') . ' — updates';
-        $slug = Str::slug($baseName);
-        $originalSlug = $slug ?: ('business-' . $business->id);
-        $slug = $originalSlug;
-        $counter = 1;
-        while (Community::where('slug', $slug)->exists()) {
-            $slug = $originalSlug . '-' . $counter;
-            $counter++;
-        }
-
         // communities.created_by / members / follows FK → users.user_id
         // Business owners authenticate as Customer, so resolve/create a matching User by email.
-        $creatorUserId = CommunityAuthHelper::usersUserId($user, true);
-
         try {
-            $community = Community::create([
-                'community_id' => (string) Str::uuid(),
-                'name' => $baseName,
-                'slug' => $slug,
-                'description' => $business->business_description
-                    ?: ('Follow ' . ($business->business_name ?: 'this business') . ' for promotions, photos and updates.'),
-                'cover_image' => $business->business_logo,
-                'scope' => 'global',
-                'city' => $business->city,
-                'created_by' => $creatorUserId,
-                'business_id' => $business->id,
-                'members_count' => $creatorUserId ? 1 : 0,
-                'beginner_friendly' => true,
-                'rules' => [
-                    'Be respectful',
-                    'No spam',
-                    'Share updates about this business only',
-                ],
-            ]);
-
-            if ($creatorUserId) {
-                CommunityMember::firstOrCreate(
-                    [
-                        'community_id' => $community->community_id,
-                        'user_id' => $creatorUserId,
-                    ],
-                    [
-                        'id' => (string) Str::uuid(),
-                        'role' => 'admin',
-                    ]
-                );
-
-                CommunityFollow::firstOrCreate(
-                    [
-                        'community_id' => $community->community_id,
-                        'user_id' => $creatorUserId,
-                    ],
-                    [
-                        'id' => (string) Str::uuid(),
-                    ]
-                );
-            }
+            [$community, $created] = app(\App\Services\SocialPageService::class)
+                ->ensureBusinessPage($business, $isOwner ? CommunityAuthHelper::usersUserId($user, true) : null);
         } catch (\Throwable $e) {
             \Log::error('ensureForBusiness failed', [
                 'business_id' => $business->id,
                 'error' => $e->getMessage(),
             ]);
+
             return response()->json([
                 'success' => false,
-                'message' => 'Could not create Social Hub page: ' . $e->getMessage(),
+                'message' => 'Could not create Social Hub page: '.$e->getMessage(),
             ], 500);
+        }
+
+        if (! $created) {
+            return response()->json([
+                'success' => true,
+                'data' => $this->formatBusinessCommunity($community->load(['category', 'creator', 'business'])),
+                'created' => false,
+            ]);
         }
 
         return response()->json([

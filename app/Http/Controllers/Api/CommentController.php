@@ -92,8 +92,10 @@ class CommentController extends Controller
         }
 
         // Only members of the post's community / group can take part in the discussion
+        // (anyone signed in can comment on a page's posts)
         $postCommunityIds = $post->communities()->pluck('communities.community_id')->all();
-        if ($postCommunityIds && ! CommunityMembership::memberOf($usersUserId, $postCommunityIds)) {
+        if ($postCommunityIds && ! CommunityMembership::pageIds($postCommunityIds)
+            && ! CommunityMembership::memberOf($usersUserId, $postCommunityIds)) {
             return response()->json([
                 'success' => false,
                 'code' => 'membership_required',

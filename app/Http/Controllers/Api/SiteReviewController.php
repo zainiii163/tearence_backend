@@ -99,7 +99,10 @@ class SiteReviewController extends Controller
             'author_name' => 'nullable|string|max:120',
         ]);
 
-        $user = Auth::user();
+        $user = Auth::user() ?? auth('api')->user();
+        if (! $user) {
+            return response()->json(['success' => false, 'message' => 'Sign in to leave a review'], 401);
+        }
         $customerId = $user->customer_id ?? $user->getKey();
         if (! $customerId) {
             return response()->json(['success' => false, 'message' => 'Sign in to leave a review'], 401);
@@ -111,7 +114,8 @@ class SiteReviewController extends Controller
             if (! $community) {
                 return response()->json(['success' => false, 'message' => 'Community not found'], 404);
             }
-            if (! CommunityMembership::isMember(CommunityAuthHelper::usersUserId($user, false), $community->community_id)) {
+            // Anyone can review a page; groups are reviewed by their members
+            if (! $community->isPage() && ! CommunityMembership::isMember(CommunityAuthHelper::usersUserId($user, false), $community->community_id)) {
                 return response()->json(['success' => false, 'message' => 'Join this group to rate and review it.'], 403);
             }
             $id = $community->community_id;

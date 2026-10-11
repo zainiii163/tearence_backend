@@ -38,7 +38,21 @@ class Community extends Model
         'rules',
         'created_by',
         'business_id',
+        'kind',
+        'page_type',
+        'cta_label',
+        'cta_url',
     ];
+
+    public const KIND_GROUP = 'group';
+    public const KIND_PAGE = 'page';
+    public const PAGE_TYPES = ['business', 'person', 'cause', 'charity'];
+
+    /** Pages are run by their owner; groups are run by their members. */
+    public function isPage(): bool
+    {
+        return ($this->kind ?? self::KIND_GROUP) === self::KIND_PAGE;
+    }
 
     protected $casts = [
         'rules' => 'array',

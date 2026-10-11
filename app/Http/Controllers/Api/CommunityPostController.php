@@ -230,8 +230,11 @@ class CommunityPostController extends Controller
                 ]);
             }
 
-            // Members see everything from their groups; followers only see a group's trending posts
-            $memberIds = CommunityMembership::memberOf($user->user_id ?? null, $communityIds);
+            // Members see everything from their groups and followed pages; group followers only see trending posts
+            $memberIds = array_values(array_unique(array_merge(
+                CommunityMembership::memberOf($user->user_id ?? null, $communityIds),
+                CommunityMembership::pageIds($communityIds)
+            )));
             $followOnlyIds = array_values(array_diff($communityIds, $memberIds));
             $trendingIds = CommunityMembership::trendingPostIds($followOnlyIds);
 
@@ -457,18 +460,21 @@ class CommunityPostController extends Controller
             ], 422);
         }
 
-        // Only members of a community / group can post in it
+        // Groups: only members post. Pages: only the page owner / admins post.
         $posterId = CommunityAuthHelper::usersUserId(null, false);
         $requested = array_values(array_unique((array) $request->input('community_ids', [])));
-        $missing = array_diff($requested, CommunityMembership::memberOf($posterId, $requested));
-        if ($missing) {
-            $names = \App\Models\Community::whereIn('community_id', $missing)->pluck('name')->implode(', ');
+        $blocked = \App\Models\Community::whereIn('community_id', $requested)->get()
+            ->reject(fn ($community) => CommunityMembership::canPost($posterId, $community));
+        if ($blocked->isNotEmpty()) {
+            $page = $blocked->first(fn ($community) => $community->isPage());
 
             return response()->json([
                 'success' => false,
-                'code' => 'membership_required',
-                'community_ids' => array_values($missing),
-                'message' => 'Join '.($names ?: 'this group').' to post there.',
+                'code' => $page ? 'page_owner_only' : 'membership_required',
+                'community_ids' => $blocked->pluck('community_id')->values(),
+                'message' => $page
+                    ? 'Only the owner of '.$page->name.' can post on that page.'
+                    : 'Join '.$blocked->pluck('name')->implode(', ').' to post there.',
             ], 403);
         }
 

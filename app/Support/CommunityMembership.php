@@ -29,6 +29,38 @@ class CommunityMembership
             || Community::where('community_id', $communityId)->where('created_by', $usersUserId)->exists();
     }
 
+    /**
+     * Who may post in a community: on pages only the owner / page admins (they protect their
+     * reputation); in groups any member.
+     */
+    public static function canPost(?int $usersUserId, Community $community): bool
+    {
+        if (! $usersUserId) {
+            return false;
+        }
+        if ((int) $community->created_by === $usersUserId) {
+            return true;
+        }
+        if ($community->isPage()) {
+            return CommunityMember::where('community_id', $community->community_id)
+                ->where('user_id', $usersUserId)
+                ->whereIn('role', ['admin', 'moderator'])
+                ->exists();
+        }
+
+        return self::isMember($usersUserId, $community->community_id);
+    }
+
+    /** Ids of pages (not groups) among the given communities. */
+    public static function pageIds(array $communityIds): array
+    {
+        if (! $communityIds || ! Schema::hasColumn('communities', 'kind')) {
+            return [];
+        }
+
+        return Community::whereIn('community_id', $communityIds)->where('kind', Community::KIND_PAGE)->pluck('community_id')->all();
+    }
+
     /** Community ids (from the given list) the user has joined or created. */
     public static function memberOf(?int $usersUserId, array $communityIds): array
     {
