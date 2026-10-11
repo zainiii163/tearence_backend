@@ -265,8 +265,13 @@ class Listing extends Model
 
         $fullImagesPath = [];
 
-        foreach ($this->attachments as $image) {
-            $fullImagesPath[]['image_path'] = asset('storage/' . $image); // Prepend the storage path to each image
+        foreach ((array) $this->attachments as $image) {
+            // Attachments are either plain paths or {path|url|image_path} objects
+            $path = is_array($image) ? ($image['path'] ?? $image['url'] ?? $image['image_path'] ?? null) : $image;
+            if (! is_string($path) || $path === '') {
+                continue;
+            }
+            $fullImagesPath[]['image_path'] = str_starts_with($path, 'http') ? $path : asset('storage/' . ltrim($path, '/'));
         }
 
         return $fullImagesPath;

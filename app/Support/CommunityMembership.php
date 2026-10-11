@@ -130,4 +130,66 @@ class CommunityMembership
 
         return array_values(array_unique($ids));
     }
+    /**
+     * Tell members (and, for pages, followers) that a new post went up, in their dashboard
+     * notifications. Group followers only get trending posts, so they are not notified.
+     */
+    public static function notifyNewPost(Community $community, string $postId, ?string $title, int $authorUsersId, int $limit = 1000): int
+    {
+        try {
+            if (! Schema::hasTable('customer_notifications')) {
+                return 0;
+            }
+
+            $userIds = CommunityMember::where('community_id', $community->community_id)->pluck('user_id')->all();
+            if ($community->created_by) {
+                $userIds[] = (int) $community->created_by;
+            }
+            if ($community->isPage() && Schema::hasTable('community_follows')) {
+                $userIds = array_merge($userIds, DB::table('community_follows')->where('community_id', $community->community_id)->pluck('user_id')->all());
+            }
+            $userIds = array_values(array_diff(array_unique(array_map('intval', $userIds)), [$authorUsersId]));
+            if (! $userIds) {
+                return 0;
+            }
+
+            // Social Hub ids are users.user_id; dashboard notifications are per customer (matched by email)
+            $customerIds = DB::table('users')
+                ->join('customer', 'customer.email', '=', 'users.email')
+                ->whereIn('users.user_id', array_slice($userIds, 0, $limit))
+                ->distinct()
+                ->pluck('customer.customer_id')
+                ->all();
+            if (! $customerIds) {
+                return 0;
+            }
+
+            $now = now();
+            $label = $community->isPage() ? 'page' : 'group';
+            $message = $title ? \Illuminate\Support\Str::limit($title, 200) : "There is a new post in the {$label}.";
+            $data = json_encode([
+                'url' => '/community/'.($community->slug ?: $community->community_id),
+                'community_id' => $community->community_id,
+                'post_id' => $postId,
+            ]);
+            $rows = array_map(fn ($cid) => [
+                'customer_id' => $cid,
+                'type' => 'community',
+                'title' => \Illuminate\Support\Str::limit('New post in '.$community->name, 250),
+                'message' => $message,
+                'data' => $data,
+                'created_at' => $now,
+                'updated_at' => $now,
+            ], $customerIds);
+            foreach (array_chunk($rows, 500) as $chunk) {
+                DB::table('customer_notifications')->insert($chunk);
+            }
+
+            return count($rows);
+        } catch (\Throwable $e) {
+            \Log::warning('Community post notifications failed', ['community_id' => $community->community_id, 'error' => $e->getMessage()]);
+
+            return 0;
+        }
+    }
 }

@@ -581,6 +581,9 @@ class CommunityPostController extends Controller
                         $community->incrementActiveAdsCount();
                     }
                 }
+                if ($community) {
+                    CommunityMembership::notifyNewPost($community, $post->post_id, $post->title ?: Str::limit(strip_tags((string) $post->content), 120), $usersUserId);
+                }
             }
 
             // Update customer posts_count (KYC first-post tracking) + users reputation
