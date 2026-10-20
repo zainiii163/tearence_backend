@@ -42,6 +42,12 @@ class BusinessFinanceService
         'template_purchase',
     ];
 
+    /** Order / payment statuses that count as a completed sale across the marketplace tables. */
+    private const PAID_STATUSES = ['paid', 'completed', 'succeeded', 'confirmed', 'approved'];
+
+    /** Booking statuses that do not count as a sale. */
+    private const VOID_STATUSES = ['cancelled', 'canceled', 'rejected', 'refunded', 'failed', 'declined'];
+
     /** Ledger categories whose seller rows are keyed by users.user_id rather than customer_id. */
     private const USERS_KEYED_CATEGORIES = ['services', 'books'];
 
@@ -495,7 +501,16 @@ class BusinessFinanceService
                 'buy-sell', 'classifieds' => $this->buySellMetrics($from, $to),
                 'services' => $this->serviceMetrics($from, $to),
                 'books' => $this->bookMetrics($from, $to),
-                'jobs' => $this->jobMetrics($from, $to),
+                'jobs' => $this->jobMetrics($from, $to, $inPeriod),
+                'stores' => $this->storeMetrics($from, $to),
+                'software' => $this->templateMetrics($from, $to),
+                'images' => $this->imageMetrics($from, $to),
+                'events' => $this->eventMetrics($inPeriod),
+                'resorts' => $this->resortMetrics($from, $to),
+                'funding', 'investment' => $this->fundingMetrics($from, $to, $category === 'investment'),
+                'donations' => $this->donationMetrics($from, $to),
+                'affiliate' => $this->affiliateMetrics($from, $to),
+                'adverts' => $this->campaignMetrics($inPeriod),
                 default => [],
             };
         } catch (Throwable $e) {
@@ -563,7 +578,8 @@ class BusinessFinanceService
                 $this->metric('bought_for_resale', 'Bought for resale', (clone $boughtInPeriod)->count(), 'count', 'In this period'),
                 $this->metric('resale_cost', 'Resale purchase cost', (clone $boughtInPeriod)->sum('purchase_price'), 'money'),
                 $this->metric('resale_profit', 'Profit on resales', (float) (clone $resaleSold)->sum(DB::raw('sold_price - purchase_price')), 'money', 'Sold price minus purchase price'),
-                $this->metric('resale_in_stock', 'Resale stock held', $base()->where('acquired_for_resale', true)->whereNotIn('sale_status', ['sold', 'let'])->count())
+                $this->metric('resale_in_stock', 'Resale stock held', $base()->where('acquired_for_resale', true)->whereNotIn('sale_status', ['sold', 'let'])->count()),
+                $this->stockAtCost($base())
             );
         }
 
@@ -593,7 +609,7 @@ class BusinessFinanceService
         ];
 
         if (Schema::hasColumn('vehicles', 'fleet_status')) {
-            $metrics[] = $this->metric('on_hire', 'Currently on hire', $base()->whereIn('fleet_status', ['on_hire', 'hired', 'rented', 'booked'])->count());
+            $metrics[] = $this->metric('on_hire', 'Currently on hire', $base()->whereIn('fleet_status', ['in_service', 'on_hire', 'hired', 'rented', 'booked'])->count());
         }
 
         if ($tracked) {
@@ -612,13 +628,23 @@ class BusinessFinanceService
                 $this->metric('sold_value', 'Sales value', (clone $soldInPeriod)->sum('sold_price'), 'money'),
                 $this->metric('bought_for_resale', 'Bought for resale', (clone $boughtInPeriod)->count(), 'count', 'In this period'),
                 $this->metric('resale_cost', 'Resale purchase cost', (clone $boughtInPeriod)->sum('purchase_price'), 'money'),
-                $this->metric('resale_profit', 'Profit on resales', (float) (clone $resaleSold)->sum(DB::raw('sold_price - purchase_price')), 'money', 'Sold price minus purchase price')
+                $this->metric('resale_profit', 'Profit on resales', (float) (clone $resaleSold)->sum(DB::raw('sold_price - purchase_price')), 'money', 'Sold price minus purchase price'),
+                $this->metric('resale_in_stock', 'Resale stock held', $base()->where('acquired_for_resale', true)->where('sale_status', '!=', 'sold')->count()),
+                $this->stockAtCost($base())
             );
         }
 
         $metrics[] = $this->metric('enquiries', 'Enquiries', $base()->sum('enquiries'));
 
         return $metrics;
+    }
+
+    /** What the account paid for resale stock it still holds: explains a negative net while stock is unsold. */
+    private function stockAtCost($listings): array
+    {
+        $held = $listings->where('acquired_for_resale', true)->whereNotIn('sale_status', ['sold', 'let']);
+
+        return $this->metric('stock_cost', 'Stock at cost', $held->sum('purchase_price'), 'money', 'Paid for stock not yet sold');
     }
 
     private function buySellMetrics(?CarbonImmutable $from, CarbonImmutable $to): array
@@ -672,47 +698,321 @@ class BusinessFinanceService
         return $metrics;
     }
 
+    /** Books and book sales are keyed by users.user_id (books.user_id, book_advert_purchases.seller_id). */
     private function bookMetrics(?CarbonImmutable $from, CarbonImmutable $to): array
     {
-        $metrics = [];
-        if ($this->usersUserId && Schema::hasTable('books_adverts')) {
-            $metrics[] = $this->metric('active', 'Books listed', DB::table('books_adverts')->where('user_id', $this->usersUserId)->where('status', 'active')->count());
+        if (! $this->usersUserId) {
+            return [];
         }
 
-        if (Schema::hasTable('book_purchases') && Schema::hasTable('listing')) {
-            $sales = DB::table('book_purchases as bp')
-                ->join('listing as l', 'l.listing_id', '=', 'bp.listing_id')
-                ->where('l.customer_id', $this->customerId)
-                ->where('bp.payment_status', 'completed')
-                ->when($from, fn ($q) => $q->where('bp.created_at', '>=', $from))
-                ->where('bp.created_at', '<=', $to);
-            $metrics[] = $this->metric('copies_sold', 'Copies sold', (clone $sales)->count(), 'count', 'In this period');
-            $metrics[] = $this->metric('earnings', 'Your earnings', (clone $sales)->sum('bp.seller_amount'), 'money', 'After platform fee');
+        $metrics = [];
+        if (Schema::hasTable('books')) {
+            $listed = fn () => DB::table('books')->where('user_id', $this->usersUserId)->where('status', 'active');
+            $metrics[] = $this->metric('active', 'Books listed', $listed()->count());
+            $metrics[] = $this->metric('stock_value', 'Catalogue value', $listed()->where('is_free', false)->sum('price'), 'money', 'Total cover price');
+        }
+
+        if (Schema::hasTable('book_advert_purchases')) {
+            $sales = DB::table('book_advert_purchases')
+                ->where('seller_id', $this->usersUserId)
+                ->whereIn('payment_status', self::PAID_STATUSES);
+            array_push($metrics, ...$this->salesMetrics($sales, $from, $to, 'created_at', 'Copies sold', 'price_paid', earningsColumn: 'seller_amount', feeColumn: 'platform_fee'));
         }
 
         return $metrics;
     }
 
-    private function jobMetrics(?CarbonImmutable $from, CarbonImmutable $to): array
+    private function storeMetrics(?CarbonImmutable $from, CarbonImmutable $to): array
+    {
+        if (! Schema::hasTable('customer_store')) {
+            return [];
+        }
+
+        $storeIds = DB::table('customer_store')->where('customer_id', $this->customerId)->pluck('store_id');
+        if ($storeIds->isEmpty()) {
+            return [];
+        }
+
+        $metrics = [];
+        if (Schema::hasTable('store_products')) {
+            $products = fn () => DB::table('store_products')->whereIn('store_id', $storeIds)->where('is_active', true);
+            array_push(
+                $metrics,
+                $this->metric('products', 'Products listed', $products()->count()),
+                $this->metric('units', 'Units in stock', $products()->sum('stock')),
+                $this->metric('stock_value', 'Stock value', (float) $products()->sum(DB::raw('price * COALESCE(stock, 0)')), 'money', 'Price × units in stock'),
+                $this->metric('out_of_stock', 'Out of stock', $products()->where('stock', '<=', 0)->count(), 'count', 'Products to restock')
+            );
+        }
+
+        if (Schema::hasTable('store_orders')) {
+            $orders = DB::table('store_orders')->whereIn('store_id', $storeIds)->whereIn('payment_status', self::PAID_STATUSES);
+            array_push($metrics, ...$this->salesMetrics($orders, $from, $to, 'created_at', 'Paid orders', 'amount', earningsColumn: 'seller_amount', feeColumn: 'platform_fee'));
+        }
+
+        return $metrics;
+    }
+
+    /** Software & templates dashboard: business_templates owned by the account. */
+    private function templateMetrics(?CarbonImmutable $from, CarbonImmutable $to): array
+    {
+        if (! Schema::hasTable('business_templates')) {
+            return [];
+        }
+
+        $owned = fn () => DB::table('business_templates')->where('user_id', $this->customerId);
+        $metrics = [
+            $this->metric('active', 'Products listed', $owned()->where('status', 'active')->count()),
+            $this->metric('stock_value', 'Catalogue value', $owned()->where('status', 'active')->sum('price'), 'money', 'Total list price'),
+            $this->metric('sold_outright', 'Sold outright', $owned()->where('status', 'sold')->count(), 'count', 'One-off sales'),
+        ];
+
+        if (Schema::hasTable('template_purchases')) {
+            $sales = DB::table('template_purchases as tp')
+                ->join('business_templates as t', 't.id', '=', 'tp.business_template_id')
+                ->where('t.user_id', $this->customerId)
+                ->whereIn('tp.payment_status', self::PAID_STATUSES);
+            array_push($metrics, ...$this->salesMetrics($sales, $from, $to, DB::raw('COALESCE(tp.paid_at, tp.created_at)'), 'Copies sold', 'tp.price_paid', earningsColumn: 'tp.seller_amount', feeColumn: 'tp.platform_fee'));
+        }
+
+        return $metrics;
+    }
+
+    private function imageMetrics(?CarbonImmutable $from, CarbonImmutable $to): array
+    {
+        if (! Schema::hasTable('images_adverts')) {
+            return [];
+        }
+
+        $owned = fn () => DB::table('images_adverts')->where('user_id', $this->customerId)->where('is_active', true);
+        $metrics = [
+            $this->metric('active', 'Images listed', $owned()->count()),
+            $this->metric('downloads', 'Downloads', $owned()->sum('downloads_count'), 'count', 'All time'),
+        ];
+
+        if (Schema::hasTable('image_advert_purchases')) {
+            $sales = DB::table('image_advert_purchases')
+                ->where('seller_id', $this->customerId)
+                ->whereIn('payment_status', self::PAID_STATUSES);
+            array_push($metrics, ...$this->salesMetrics($sales, $from, $to, 'created_at', 'Licences sold', 'price_paid', earningsColumn: 'seller_amount', feeColumn: 'platform_fee'));
+        }
+
+        return $metrics;
+    }
+
+    /** No ticketing table yet: capacity comes from listings, income from the ledger and manual entries. */
+    private function eventMetrics(Collection $inPeriod): array
+    {
+        if (! Schema::hasTable('events_venues_adverts')) {
+            return [];
+        }
+
+        $live = fn () => DB::table('events_venues_adverts')->where('user_id', $this->customerId)->where('is_active', true);
+        $upcomingPaid = fn () => $live()->whereDate('event_date', '>=', now()->toDateString())
+            ->where('free_event', false)->where('ticket_price', '>', 0);
+
+        return [
+            $this->metric('active', 'Live listings', $live()->count()),
+            $this->metric('upcoming', 'Upcoming events', $live()->whereDate('event_date', '>=', now()->toDateString())->count()),
+            $this->metric('capacity', 'Tickets on offer', $upcomingPaid()->sum('capacity'), 'count', 'Capacity of upcoming paid events'),
+            $this->metric('ticket_value', 'Ticket value', (float) $upcomingPaid()->sum(DB::raw('ticket_price * COALESCE(capacity, 0)')), 'money', 'If every ticket sells'),
+            $this->metric('income', 'Ticket & booking income', $inPeriod->where('kind', 'income')->sum('amount'), 'money', 'In this period'),
+            $this->metric('enquiries', 'Enquiries', $live()->sum('enquiries_count')),
+        ];
+    }
+
+    private function resortMetrics(?CarbonImmutable $from, CarbonImmutable $to): array
+    {
+        if (! Schema::hasTable('resorts_travel_adverts')) {
+            return [];
+        }
+
+        $owned = fn () => $this->ownedListings('resorts_travel_adverts');
+        $metrics = [
+            $this->metric('active', 'Live listings', $owned()->where('is_active', true)->count()),
+            $this->metric('guest_capacity', 'Guest capacity', $owned()->where('is_active', true)->sum('guest_capacity'), 'count', 'Across live listings'),
+        ];
+
+        if (Schema::hasTable('travel_bookings')) {
+            $bookings = DB::table('travel_bookings as b')
+                ->join('resorts_travel_adverts as a', 'a.id', '=', 'b.advert_id')
+                ->where('a.user_id', $this->customerId)
+                ->whereNotIn('b.status', self::VOID_STATUSES);
+            array_push($metrics, ...$this->salesMetrics($bookings, $from, $to, 'b.created_at', 'Bookings', 'b.total_price', 'Booking value'));
+            $metrics[] = $this->metric('upcoming', 'Upcoming stays & trips', (clone $bookings)->whereDate('b.start_date', '>=', now()->toDateString())->count());
+        }
+
+        return $metrics;
+    }
+
+    private function fundingMetrics(?CarbonImmutable $from, CarbonImmutable $to, bool $investment): array
+    {
+        if (! Schema::hasTable('funding_projects')) {
+            return [];
+        }
+
+        $projects = fn () => DB::table('funding_projects')->where('customer_id', $this->customerId);
+        $metrics = [
+            $this->metric('active', $investment ? 'Live opportunities' : 'Live campaigns', $projects()->where('is_active', true)->count()),
+            $this->metric('goal', $investment ? 'Total being raised' : 'Funding goals', $projects()->where('is_active', true)->sum('funding_goal'), 'money'),
+            $this->metric('released', 'Paid out to you', $projects()->sum('funds_released_amount'), 'money', 'Released from escrow'),
+        ];
+
+        if (Schema::hasTable('funding_pledges')) {
+            $pledges = DB::table('funding_pledges as p')
+                ->join('funding_projects as f', 'f.id', '=', 'p.funding_project_id')
+                ->where('f.customer_id', $this->customerId)
+                ->whereIn('p.status', self::PAID_STATUSES);
+            array_push($metrics, ...$this->salesMetrics($pledges, $from, $to, DB::raw('COALESCE(p.completed_at, p.created_at)'), $investment ? 'Investments' : 'Pledges', 'p.amount', 'Raised'));
+            $metrics[] = $this->metric('escrow', 'Held in escrow', (clone $pledges)->where('p.escrow_status', 'held')->sum('p.amount'), 'money', 'Released when the goal is met');
+            $metrics[] = $this->metric('backers', $investment ? 'Investors' : 'Backers', (clone $pledges)->distinct()->count('p.customer_id'), 'count', 'All time');
+        }
+
+        return $metrics;
+    }
+
+    private function donationMetrics(?CarbonImmutable $from, CarbonImmutable $to): array
+    {
+        if (! Schema::hasTable('donations')) {
+            return [];
+        }
+
+        $appeals = fn () => DB::table('donations')->where('user_id', $this->customerId);
+        $metrics = [
+            $this->metric('active', 'Live appeals', $appeals()->where('is_active', true)->count()),
+            $this->metric('goal', 'Appeal targets', $appeals()->where('is_active', true)->sum('goal_amount'), 'money'),
+            $this->metric('raised_total', 'Raised to date', $appeals()->sum('current_amount'), 'money', 'All time'),
+        ];
+
+        if (Schema::hasTable('donation_contributions')) {
+            $gifts = DB::table('donation_contributions as c')
+                ->join('donations as d', 'd.id', '=', 'c.donation_id')
+                ->where('d.user_id', $this->customerId)
+                ->whereIn('c.payment_status', self::PAID_STATUSES);
+            array_push($metrics, ...$this->salesMetrics($gifts, $from, $to, 'c.created_at', 'Donations received', 'c.amount', 'Donated'));
+        }
+
+        return $metrics;
+    }
+
+    /** Sales promoters brought in through hop links, and the commission the business owes them. */
+    private function affiliateMetrics(?CarbonImmutable $from, CarbonImmutable $to): array
+    {
+        if (! Schema::hasTable('business_affiliate_offers')) {
+            return [];
+        }
+
+        $metrics = [
+            $this->metric('active', 'Offers live', DB::table('business_affiliate_offers')->where('user_id', $this->customerId)->where('is_active', true)->count()),
+        ];
+
+        if (Schema::hasTable('affiliate_hop_conversions')) {
+            $sales = DB::table('affiliate_hop_conversions as c')
+                ->join('business_affiliate_offers as o', 'o.id', '=', 'c.business_affiliate_offer_id')
+                ->where('o.user_id', $this->customerId)
+                ->whereNotIn('c.status', self::VOID_STATUSES)
+                ->when($from, fn ($q) => $q->where('c.created_at', '>=', $from))
+                ->where('c.created_at', '<=', $to);
+            $value = (float) (clone $sales)->sum('c.sale_amount');
+            $commission = (float) (clone $sales)->sum('c.commission_amount');
+
+            array_push(
+                $metrics,
+                $this->metric('sales_count', 'Affiliate sales', (clone $sales)->count(), 'count', 'In this period'),
+                $this->metric('gross_sales', 'Sales value', $value, 'money'),
+                $this->metric('commission', 'Commission to promoters', $commission, 'money', 'You pay this'),
+                $this->metric('net', 'Kept after commission', $value - $commission, 'money')
+            );
+        }
+
+        return $metrics;
+    }
+
+    /** Paid advert campaigns (sponsored, promoted, featured) and what each enquiry cost. */
+    private function campaignMetrics(Collection $inPeriod): array
+    {
+        $sources = [
+            ['sponsored_adverts', 'created_by', 'views_count', 'inquiries_count'],
+            ['promoted_adverts', 'user_id', 'views_count', 'inquiries_count'],
+            ['featured_adverts', 'customer_id', 'view_count', 'contact_count'],
+        ];
+
+        $live = $views = $enquiries = 0;
+        foreach ($sources as [$table, $owner, $viewsColumn, $enquiriesColumn]) {
+            if (! Schema::hasTable($table) || ! Schema::hasColumn($table, $owner)) {
+                continue;
+            }
+            $owned = DB::table($table)->where($owner, $this->customerId);
+            $live += (clone $owned)->where('is_active', true)->count();
+            $views += (int) (clone $owned)->sum($viewsColumn);
+            $enquiries += (int) (clone $owned)->sum($enquiriesColumn);
+        }
+
+        $spend = (float) $inPeriod->where('kind', 'ad_spend')->sum('amount');
+
+        return [
+            $this->metric('active', 'Live campaigns', $live),
+            $this->metric('spend', 'Advert spend', $spend, 'money', 'In this period'),
+            $this->metric('views', 'Views', $views, 'count', 'All campaigns'),
+            $this->metric('enquiries', 'Enquiries', $enquiries, 'count', 'All campaigns'),
+            $this->metric('cost_per_enquiry', 'Cost per enquiry', $enquiries > 0 ? $spend / $enquiries : 0, 'money'),
+        ];
+    }
+
+    /**
+     * Count, gross value and (when tracked) seller earnings and platform fees for sales in the period.
+     *
+     * @param  \Illuminate\Database\Query\Builder  $sales  paid sales only, not yet limited to the period
+     */
+    private function salesMetrics($sales, ?CarbonImmutable $from, CarbonImmutable $to, $dateColumn, string $countLabel, string $grossColumn, string $grossLabel = 'Gross sales', ?string $earningsColumn = null, ?string $feeColumn = null): array
+    {
+        $inPeriod = (clone $sales)
+            ->when($from, fn ($q) => $q->where($dateColumn, '>=', $from))
+            ->where($dateColumn, '<=', $to);
+
+        $metrics = [
+            $this->metric('sales_count', $countLabel, (clone $inPeriod)->count(), 'count', 'In this period'),
+            $this->metric('gross_sales', $grossLabel, (clone $inPeriod)->sum($grossColumn), 'money', $earningsColumn ? 'Before platform fee' : null),
+        ];
+        if ($earningsColumn) {
+            $metrics[] = $this->metric('earnings', 'Your earnings', (clone $inPeriod)->sum($earningsColumn), 'money', 'After platform fee');
+        }
+        if ($feeColumn) {
+            $metrics[] = $this->metric('fees', 'Platform fees', (clone $inPeriod)->sum($feeColumn), 'money');
+        }
+
+        return $metrics;
+    }
+
+    private function jobMetrics(?CarbonImmutable $from, CarbonImmutable $to, Collection $inPeriod): array
     {
         if (! Schema::hasTable('jobs')) {
             return [];
         }
 
         $jobs = fn () => DB::table('jobs')->where('user_id', $this->customerId);
+        $spend = (float) $inPeriod->whereIn('kind', ['ad_spend', 'expense'])->sum('amount');
         $metrics = [
             $this->metric('open_roles', 'Open roles', $jobs()->where('is_active', true)->count()),
+            $this->metric('hiring_spend', 'Hiring spend', $spend, 'money', 'Job adverts & recruitment costs'),
         ];
 
         if (Schema::hasTable('job_applications')) {
             $apps = fn () => DB::table('job_applications as a')
                 ->join('jobs as j', 'j.id', '=', 'a.job_id')
                 ->where('j.user_id', $this->customerId);
-            $metrics[] = $this->metric('applications', 'Applications', $apps()
+            $applications = $apps()
                 ->when($from, fn ($q) => $q->where('a.created_at', '>=', $from))
                 ->where('a.created_at', '<=', $to)
-                ->count(), 'count', 'In this period');
-            $metrics[] = $this->metric('hired', 'Hires', $apps()->where('a.status', 'hired')->count());
+                ->count();
+            $hires = $apps()->where('a.status', 'hired')->count();
+
+            array_push(
+                $metrics,
+                $this->metric('applications', 'Applications', $applications, 'count', 'In this period'),
+                $this->metric('cost_per_application', 'Cost per application', $applications > 0 ? $spend / $applications : 0, 'money'),
+                $this->metric('hired', 'Hires', $hires)
+            );
         }
 
         return $metrics;
