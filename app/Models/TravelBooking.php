@@ -17,7 +17,21 @@ class TravelBooking extends Model
         'price_per_unit' => 'decimal:2',
         'total_price' => 'decimal:2',
         'guests' => 'integer',
+        'quantity' => 'integer',
+        'adults' => 'integer',
+        'children' => 'integer',
+        'nights' => 'integer',
+        'responded_at' => 'datetime',
     ];
+
+    /** Statuses a booking can move to, and who may set them. */
+    public const OWNER_STATUSES = ['confirmed', 'declined', 'completed', 'cancelled'];
+
+    /** Bookings that take a room or place on their dates (requests don't, until confirmed). */
+    public const HOLDING_STATUSES = ['confirmed'];
+
+    /** Bookings that count as money in for the business. */
+    public const EARNING_STATUSES = ['confirmed', 'completed'];
 
     public function advert(): BelongsTo
     {

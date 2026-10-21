@@ -32,6 +32,7 @@ class ResortsTravel extends Model
         'price_per_night',
         'price_per_trip',
         'price_per_service',
+        'price_options',
         'currency',
         'availability_start',
         'availability_end',
@@ -81,6 +82,7 @@ class ResortsTravel extends Model
 
     protected $casts = [
         'room_types' => 'array',
+        'price_options' => 'array',
         'amenities' => 'array',
         'operating_hours' => 'array',
         'social_links' => 'array',

@@ -7,7 +7,6 @@ use App\Models\ResortsTravel;
 use App\Models\ResortsTravelCategory;
 use App\Models\SiteReview;
 use App\Models\TravelBooking;
-use Carbon\Carbon;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
@@ -717,105 +716,6 @@ class ResortsTravelController extends Controller
             'success' => true,
             'data' => $availability,
         ]);
-    }
-
-    /**
-     * Check availability and get pricing
-     */
-    public function checkAvailabilityPricing(Request $request, $id)
-    {
-        $request->validate([
-            'start_date' => 'required|date',
-            'end_date' => 'required|date|after:start_date',
-            'guests' => 'nullable|integer|min:1',
-        ]);
-
-        $advert = ResortsTravel::findOrFail($id);
-
-        $startDate = $request->input('start_date');
-        $endDate = $request->input('end_date');
-        $guests = $request->input('guests', 1);
-
-        // Calculate number of nights
-        $checkIn = \Carbon\Carbon::parse($startDate);
-        $checkOut = \Carbon\Carbon::parse($endDate);
-        $nights = $checkIn->diffInDays($checkOut);
-
-        // Calculate total price
-        $pricePerNight = $advert->price_per_night ?? 0;
-        $totalPrice = $pricePerNight * $nights;
-
-        $availability = [
-            'advert_id' => $advert->id,
-            'available' => true,
-            'check_in' => $startDate,
-            'check_out' => $endDate,
-            'nights' => $nights,
-            'guests' => $guests,
-            'price_per_night' => $pricePerNight,
-            'total_price' => $totalPrice,
-            'currency' => $advert->currency,
-        ];
-
-        return response()->json([
-            'success' => true,
-            'data' => $availability,
-        ]);
-    }
-
-    /**
-     * Create booking request
-     */
-    public function createBooking(Request $request, $id)
-    {
-        $request->validate([
-            'start_date' => 'required|date',
-            'end_date' => 'required|date|after:start_date',
-            'guests' => 'required|integer|min:1',
-            'guest_name' => 'required|string|max:255',
-            'guest_email' => 'required|email',
-            'guest_phone' => 'required|string|max:40',
-            'special_requests' => 'nullable|string',
-        ]);
-
-        $advert = ResortsTravel::findOrFail($id);
-
-        $start = Carbon::parse($request->input('start_date'))->startOfDay();
-        $end = Carbon::parse($request->input('end_date'))->startOfDay();
-        $nights = max(1, $start->diffInDays($end));
-
-        $pricePerUnit = $advert->price_per_night
-            ?? $advert->price_per_trip
-            ?? $advert->price_per_service
-            ?? 0;
-
-        $totalPrice = $advert->price_per_night
-            ? ((float) $pricePerUnit * $nights)
-            : (float) $pricePerUnit;
-
-        $booking = TravelBooking::create([
-            'advert_id' => $advert->id,
-            'user_id' => Auth::id(),
-            'start_date' => $start->toDateString(),
-            'end_date' => $end->toDateString(),
-            'guests' => (int) $request->input('guests'),
-            'guest_name' => $request->input('guest_name'),
-            'guest_email' => $request->input('guest_email'),
-            'guest_phone' => $request->input('guest_phone'),
-            'special_requests' => $request->input('special_requests'),
-            'price_per_unit' => $pricePerUnit,
-            'total_price' => $totalPrice,
-            'currency' => $advert->currency ?: 'USD',
-            'status' => 'pending',
-        ]);
-
-        $booking->load('advert:id,title,slug,city,country,main_image');
-
-        return response()->json([
-            'success' => true,
-            'message' => 'Booking request created successfully',
-            'data' => $booking,
-        ], 201);
     }
 
     /**

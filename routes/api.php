@@ -105,6 +105,7 @@ use App\Http\Controllers\ReferralController;
 use App\Http\Controllers\UserAnalyticsController;
 
 use App\Http\Controllers\Api\ResortsTravelController;
+use App\Http\Controllers\Api\TravelBookingController;
 
 use App\Http\Controllers\CalculatorController;
 
@@ -2090,9 +2091,17 @@ Route::group([
 
         Route::get('/my-bookings', [ResortsTravelController::class, 'getMyBookings'])->middleware('jwt.auth');
 
+        Route::get('/received-bookings', [TravelBookingController::class, 'received'])->middleware('jwt.auth');
+
+        Route::patch('/bookings/{booking}/status', [TravelBookingController::class, 'updateStatus'])->middleware('jwt.auth');
+
+        Route::get('/{id}/prices', [TravelBookingController::class, 'prices']);
+
+        Route::get('/{id}/quote', [TravelBookingController::class, 'quote']);
+
         Route::get('/{id}/availability', [ResortsTravelController::class, 'getAvailability']);
 
-        Route::get('/{id}/check-availability', [ResortsTravelController::class, 'checkAvailabilityPricing']);
+        Route::get('/{id}/check-availability', [TravelBookingController::class, 'quote']);
 
         Route::get('/{id}/reviews', [ResortsTravelController::class, 'getReviews']);
 
@@ -2117,7 +2126,9 @@ Route::group([
 
             Route::post('/upload-logo', [ResortsTravelController::class, 'uploadLogo']);
 
-            Route::post('/{id}/book', [ResortsTravelController::class, 'createBooking']);
+            Route::post('/{id}/book', [TravelBookingController::class, 'store']);
+
+            Route::put('/{id}/prices', [TravelBookingController::class, 'updatePrices']);
 
             Route::post('/{id}/reviews', [ResortsTravelController::class, 'addReview']);
 
