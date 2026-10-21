@@ -27,7 +27,8 @@ trait RecordsCategoryMoneyFlow
         ?int $payerUserId = null,
         ?int $payeeUserId = null,
         string $currency = 'USD',
-        string $description = ''
+        string $description = '',
+        string $status = 'completed'
     ): void {
         try {
             $this->moneyFlow()->recordSaleSplit(
@@ -41,7 +42,9 @@ trait RecordsCategoryMoneyFlow
                 $payerUserId,
                 $payeeUserId,
                 $currency,
-                $description
+                $description,
+                [],
+                $status
             );
         } catch (Throwable $e) {
             // Never block checkout on ledger write

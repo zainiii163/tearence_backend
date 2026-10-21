@@ -65,7 +65,13 @@ class BackfillCategoryMoneyFlows extends Command
                         $order->buyer_id ? (int) $order->buyer_id : null,
                         $order->seller_id ? (int) $order->seller_id : null,
                         'USD',
-                        'Backfill service order'
+                        'Backfill service order',
+                        [],
+                        match ($order->status) {
+                            'completed' => 'completed',
+                            'cancelled', 'refunded' => 'refunded',
+                            default => 'held',
+                        }
                     );
                     $count++;
                 }

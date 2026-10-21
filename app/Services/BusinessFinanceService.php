@@ -3,9 +3,11 @@
 namespace App\Services;
 
 use App\Helpers\CommunityAuthHelper;
+use App\Helpers\PlatformFeeHelper;
 use App\Models\BusinessAdBudget;
 use App\Models\BusinessFinanceEntry;
 use App\Models\Customer;
+use App\Models\TravelBooking;
 use App\Support\MarketplaceCategoryMap;
 use Carbon\Carbon;
 use Carbon\CarbonImmutable;
@@ -22,6 +24,7 @@ use Throwable;
  *  - verified_payment_references (what the account paid WWA for adverts, upsells, plans)
  *  - business_finance_entries (manual income, expenses, off-platform ads, stock purchases)
  *  - sold / bought-for-resale prices on property and vehicle listings
+ *  - confirmed resorts & travel bookings (travel_bookings)
  *
  * Amounts are summed as stored; there is no currency conversion.
  */
@@ -45,7 +48,7 @@ class BusinessFinanceService
     /** Order / payment statuses that count as a completed sale across the marketplace tables. */
     private const PAID_STATUSES = ['paid', 'completed', 'succeeded', 'confirmed', 'approved'];
 
-    /** Booking statuses that do not count as a sale. */
+    /** Statuses that void a sale or affiliate conversion. */
     private const VOID_STATUSES = ['cancelled', 'canceled', 'rejected', 'refunded', 'failed', 'declined'];
 
     /** Ledger categories whose seller rows are keyed by users.user_id rather than customer_id. */
@@ -176,6 +179,7 @@ class BusinessFinanceService
             ->merge($this->advertPayments($since))
             ->merge($this->manualEntries($since))
             ->merge($this->stockMovements($since))
+            ->merge($this->travelBookings($since))
             ->values();
     }
 
@@ -224,6 +228,8 @@ class BusinessFinanceService
             $flows = DB::table('category_money_flows')
                 ->where('bucket', 'seller_payout')
                 ->where('flow_subtype', 'seller_earning')
+                // held = paid service orders still in progress; counted once released
+                ->where('status', 'completed')
                 ->where(function ($q) {
                     $q->where(function ($q2) {
                         $q2->whereNotIn('category_key', self::USERS_KEYED_CATEGORIES)
@@ -369,6 +375,38 @@ class BusinessFinanceService
         }
 
         return $rows;
+    }
+
+    /** Confirmed / completed resorts & travel bookings, counted from the day the business confirmed them. */
+    private function travelBookings(?CarbonImmutable $since): Collection
+    {
+        if (! Schema::hasTable('travel_bookings') || ! Schema::hasTable('resorts_travel_adverts')) {
+            return collect();
+        }
+
+        try {
+            $bookings = DB::table('travel_bookings as b')
+                ->join('resorts_travel_adverts as a', 'a.id', '=', 'b.advert_id')
+                ->where('a.user_id', $this->customerId)
+                ->whereIn('b.status', TravelBooking::EARNING_STATUSES)
+                ->when($since, fn ($q) => $q->where(DB::raw('COALESCE(b.responded_at, b.created_at)'), '>=', $since))
+                ->get(['b.id', DB::raw('COALESCE(b.responded_at, b.created_at) as booked_at'), 'b.total_price', 'b.currency', 'b.guest_name', 'b.option_label', 'a.id as listing_id', 'a.title']);
+        } catch (Throwable $e) {
+            report($e);
+
+            return collect();
+        }
+
+        return $bookings->map(fn ($b) => $this->row(
+            $b->booked_at,
+            'income',
+            (float) $b->total_price,
+            'Booking: '.trim(($b->option_label ? $b->option_label.', ' : '').$b->title).' ('.$b->guest_name.')',
+            'Resorts & Travel bookings',
+            'booking',
+            $b->currency,
+            ['listing_type' => 'resorts', 'listing_id' => $b->listing_id, 'booking_id' => $b->id]
+        ));
     }
 
     private function row($date, string $kind, float $amount, string $label, string $group, string $source, ?string $currency, array $extra = []): array
@@ -672,6 +710,7 @@ class BusinessFinanceService
         return $metrics;
     }
 
+    /** Freelance services: paid orders, WWA's admin fee, and money held until each order is completed. */
     private function serviceMetrics(?CarbonImmutable $from, CarbonImmutable $to): array
     {
         if (! $this->usersUserId) {
@@ -686,13 +725,20 @@ class BusinessFinanceService
         if (Schema::hasTable('service_orders')) {
             $orders = fn () => DB::table('service_orders')->where('seller_id', $this->usersUserId);
             $completed = $orders()->where('status', 'completed')
-                ->when($from, fn ($q) => $q->where('created_at', '>=', $from))
-                ->where('created_at', '<=', $to);
+                ->when($from, fn ($q) => $q->where(DB::raw('COALESCE(completed_at, created_at)'), '>=', $from))
+                ->where(DB::raw('COALESCE(completed_at, created_at)'), '<=', $to);
+            $inWork = fn () => $orders()->where('payment_status', 'paid')->whereIn('status', ['pending', 'in_progress']);
 
-            $metrics[] = $this->metric('open_orders', 'Orders in progress', $orders()->whereNotIn('status', ['completed', 'cancelled', 'refunded'])->count());
-            $metrics[] = $this->metric('completed', 'Completed orders', (clone $completed)->count(), 'count', 'In this period');
-            $metrics[] = $this->metric('earnings', 'Your earnings', (clone $completed)->sum('seller_amount'), 'money', 'After platform fee');
-            $metrics[] = $this->metric('fees', 'Platform fees', (clone $completed)->sum('platform_fee'), 'money');
+            array_push(
+                $metrics,
+                $this->metric('awaiting_payment', 'Awaiting client payment', $orders()->where('status', 'pending')->where('payment_status', '!=', 'paid')->count()),
+                $this->metric('open_orders', 'Orders in progress', $inWork()->count(), 'count', 'Paid, not yet completed'),
+                $this->metric('held', 'Held until completed', $inWork()->sum('seller_amount'), 'money', 'Released when you complete the order'),
+                $this->metric('completed', 'Completed orders', (clone $completed)->count(), 'count', 'In this period'),
+                $this->metric('gross_sales', 'Gross sales', (clone $completed)->sum('total_price'), 'money', 'What clients paid'),
+                $this->metric('fees', 'Admin fee ('.rtrim(rtrim(number_format(PlatformFeeHelper::percent('services'), 2), '0'), '.').'%)', (clone $completed)->sum('platform_fee'), 'money'),
+                $this->metric('earnings', 'Your earnings', (clone $completed)->sum('seller_amount'), 'money', 'After admin fee')
+            );
         }
 
         return $metrics;
@@ -834,12 +880,19 @@ class BusinessFinanceService
         ];
 
         if (Schema::hasTable('travel_bookings')) {
-            $bookings = DB::table('travel_bookings as b')
+            $all = fn () => DB::table('travel_bookings as b')
                 ->join('resorts_travel_adverts as a', 'a.id', '=', 'b.advert_id')
-                ->where('a.user_id', $this->customerId)
-                ->whereNotIn('b.status', self::VOID_STATUSES);
-            array_push($metrics, ...$this->salesMetrics($bookings, $from, $to, 'b.created_at', 'Bookings', 'b.total_price', 'Booking value'));
-            $metrics[] = $this->metric('upcoming', 'Upcoming stays & trips', (clone $bookings)->whereDate('b.start_date', '>=', now()->toDateString())->count());
+                ->where('a.user_id', $this->customerId);
+            $earning = $all()->whereIn('b.status', TravelBooking::EARNING_STATUSES);
+            $pending = $all()->where('b.status', 'pending');
+
+            array_push($metrics, ...$this->salesMetrics($earning, $from, $to, DB::raw('COALESCE(b.responded_at, b.created_at)'), 'Confirmed bookings', 'b.total_price', 'Booking value'));
+            array_push(
+                $metrics,
+                $this->metric('pending', 'Requests to answer', (clone $pending)->count(), 'count', 'Waiting for you to confirm'),
+                $this->metric('pending_value', 'Value of requests', (clone $pending)->sum('b.total_price'), 'money', 'If you confirm them all'),
+                $this->metric('upcoming', 'Upcoming stays & trips', $all()->where('b.status', 'confirmed')->whereDate('b.start_date', '>=', now()->toDateString())->count(), 'count', 'Confirmed')
+            );
         }
 
         return $metrics;

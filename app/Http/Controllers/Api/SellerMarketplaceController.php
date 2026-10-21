@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Api;
 
+use App\Helpers\CommunityAuthHelper;
 use App\Http\Controllers\Controller;
 use App\Models\SellerMarketplacePayout;
 use App\Services\SellerMarketplaceEarningsService;
@@ -21,7 +22,7 @@ class SellerMarketplaceController extends Controller
 
         return response()->json([
             'success' => true,
-            'data' => $service->summary($userId),
+            'data' => $service->summary($userId, CommunityAuthHelper::usersUserId(Auth::user(), false)),
         ]);
     }
 
@@ -69,7 +70,7 @@ class SellerMarketplaceController extends Controller
 
         $userId = (int) Auth::id();
         $amount = round((float) $request->input('amount'), 2);
-        $summary = $service->summary($userId);
+        $summary = $service->summary($userId, CommunityAuthHelper::usersUserId(Auth::user(), false));
         $available = (float) ($summary['totals']['available'] ?? 0);
 
         if ($amount > $available) {

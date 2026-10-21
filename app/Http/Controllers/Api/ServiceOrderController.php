@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Api;
 
+use App\Helpers\CommunityAuthHelper;
 use App\Http\Controllers\Controller;
 use App\Http\Controllers\Concerns\RecordsCategoryMoneyFlow;
 use App\Http\Controllers\Concerns\VerifiesClientPayments;
@@ -19,15 +20,25 @@ class ServiceOrderController extends Controller
     use VerifiesClientPayments;
     use RecordsCategoryMoneyFlow;
 
+    /** Ledger status while WWA holds a paid order's money until the work is completed. */
+    private const FLOW_HELD = 'held';
+
+    private const FLOW_REFUNDED = 'refunded';
+
     public function index(Request $request): JsonResponse
     {
         $query = ServiceOrder::with(['service', 'buyer', 'seller', 'package']);
 
-        // Filter by user (buyer or seller)
+        // Only the caller's own orders: as buyer (customer_id) and/or as seller (users.user_id)
+        $sellerId = $this->sellerUserId();
         if ($request->type === 'buyer') {
             $query->where('buyer_id', Auth::id());
         } elseif ($request->type === 'seller') {
-            $query->where('seller_id', Auth::id());
+            $query->where('seller_id', $sellerId ?? 0);
+        } else {
+            $query->where(function ($q) use ($sellerId) {
+                $q->where('buyer_id', Auth::id())->orWhere('seller_id', $sellerId ?? 0);
+            });
         }
 
         // Filter by status
@@ -55,7 +66,7 @@ class ServiceOrderController extends Controller
 
         $service = Service::findOrFail($request->service_id);
 
-        if ((int) $service->user_id === (int) Auth::id()) {
+        if ((int) $service->user_id === (int) $this->sellerUserId()) {
             return response()->json([
                 'success' => false,
                 'message' => 'You cannot order your own service',
@@ -103,7 +114,7 @@ class ServiceOrderController extends Controller
 
         DB::beginTransaction();
         try {
-            $fee = \App\Helpers\PlatformFeeHelper::split($totalPrice);
+            $fee = \App\Helpers\PlatformFeeHelper::split($totalPrice, 'services');
 
             $order = ServiceOrder::create([
                 'service_id' => $service->id,
@@ -192,7 +203,8 @@ class ServiceOrderController extends Controller
             (int) $order->buyer_id,
             $order->seller_id ? (int) $order->seller_id : null,
             'USD',
-            'Service order payment'
+            'Service order payment',
+            self::FLOW_HELD
         );
 
         return response()->json([
@@ -204,7 +216,7 @@ class ServiceOrderController extends Controller
 
     public function show(ServiceOrder $order): JsonResponse
     {
-        if ($order->buyer_id !== Auth::id() && $order->seller_id !== Auth::id()) {
+        if ((int) $order->buyer_id !== (int) Auth::id() && ! $this->isSeller($order)) {
             return response()->json([
                 'success' => false,
                 'message' => 'Unauthorized',
@@ -219,41 +231,24 @@ class ServiceOrderController extends Controller
         ]);
     }
 
+    /** Generic status change: runs the same checks as accept / complete / reject. */
     public function updateStatus(Request $request, ServiceOrder $order): JsonResponse
     {
-        if ($order->seller_id !== Auth::id()) {
-            return response()->json([
-                'success' => false,
-                'message' => 'Only seller can update order status',
-            ], 403);
-        }
-
         $request->validate([
             'status' => 'required|in:in_progress,completed,cancelled',
             'seller_notes' => 'nullable|string',
         ]);
 
-        $order->status = $request->status;
-        $order->seller_notes = $request->seller_notes;
-
-        if ($request->status === 'completed') {
-            $order->completed_at = now();
-        } elseif ($request->status === 'cancelled') {
-            $order->cancelled_at = now();
-        }
-
-        $order->save();
-
-        return response()->json([
-            'success' => true,
-            'message' => 'Order status updated successfully',
-            'data' => $order,
-        ]);
+        return match ($request->status) {
+            'in_progress' => $this->acceptOrder($order),
+            'completed' => $this->completeOrder($order),
+            default => $this->rejectOrder($request->merge(['seller_notes' => $request->seller_notes ?: 'Cancelled by the seller']), $order),
+        };
     }
 
     public function acceptOrder(ServiceOrder $order): JsonResponse
     {
-        if ($order->seller_id !== Auth::id()) {
+        if (! $this->isSeller($order)) {
             return response()->json([
                 'success' => false,
                 'message' => 'Unauthorized',
@@ -286,14 +281,14 @@ class ServiceOrderController extends Controller
 
     public function rejectOrder(Request $request, ServiceOrder $order): JsonResponse
     {
-        if ($order->seller_id !== Auth::id()) {
+        if (! $this->isSeller($order)) {
             return response()->json([
                 'success' => false,
                 'message' => 'Unauthorized',
             ], 403);
         }
 
-        if ($order->status !== 'pending') {
+        if (! in_array($order->status, ['pending', 'in_progress'], true)) {
             return response()->json([
                 'success' => false,
                 'message' => 'Order cannot be rejected',
@@ -307,6 +302,10 @@ class ServiceOrderController extends Controller
         $order->status = 'cancelled';
         $order->seller_notes = $request->seller_notes;
         $order->cancelled_at = now();
+        if ($order->payment_status === 'paid') {
+            $order->refund_amount = $order->total_price;
+            $this->moneyFlow()->setSourceStatus('service_order', $order->id, self::FLOW_REFUNDED);
+        }
         $order->save();
 
         return response()->json([
@@ -318,7 +317,7 @@ class ServiceOrderController extends Controller
 
     public function completeOrder(ServiceOrder $order): JsonResponse
     {
-        if ($order->seller_id !== Auth::id()) {
+        if (! $this->isSeller($order)) {
             return response()->json([
                 'success' => false,
                 'message' => 'Unauthorized',
@@ -336,6 +335,9 @@ class ServiceOrderController extends Controller
         $order->completed_at = now();
         $order->save();
 
+        // The client's payment was held by WWA while the work was in progress
+        $this->moneyFlow()->setSourceStatus('service_order', $order->id, 'completed');
+
         return response()->json([
             'success' => true,
             'message' => 'Order completed successfully',
@@ -345,7 +347,7 @@ class ServiceOrderController extends Controller
 
     public function requestRefund(Request $request, ServiceOrder $order): JsonResponse
     {
-        if ($order->buyer_id !== Auth::id()) {
+        if ((int) $order->buyer_id !== (int) Auth::id()) {
             return response()->json([
                 'success' => false,
                 'message' => 'Unauthorized',
@@ -368,6 +370,8 @@ class ServiceOrderController extends Controller
         $order->buyer_notes = $request->reason;
         $order->cancelled_at = now();
         $order->save();
+
+        $this->moneyFlow()->setSourceStatus('service_order', $order->id, self::FLOW_REFUNDED);
 
         return response()->json([
             'success' => true,
@@ -419,7 +423,7 @@ class ServiceOrderController extends Controller
     public function getSellerOrders(Request $request): JsonResponse
     {
         $orders = ServiceOrder::with(['service', 'buyer', 'package'])
-            ->where('seller_id', Auth::id())
+            ->where('seller_id', $this->sellerUserId() ?? 0)
             ->when($request->status, function ($query, $status) {
                 $query->byStatus($status);
             })
@@ -448,23 +452,47 @@ class ServiceOrderController extends Controller
         ]);
     }
 
+    /** Freelancer order counts and money: paid orders, WWA's fee, what is held and what has been earned. */
     public function getOrderStats(): JsonResponse
     {
-        $userId = Auth::id();
+        $orders = fn () => ServiceOrder::where('seller_id', $this->sellerUserId() ?? 0);
+        $paid = fn () => $orders()->where('payment_status', 'paid');
+        $completed = fn () => $paid()->byStatus('completed');
+        $inWork = fn () => $paid()->whereIn('status', ['pending', 'in_progress']);
 
         $stats = [
-            'total_orders' => ServiceOrder::where('seller_id', $userId)->count(),
-            'pending_orders' => ServiceOrder::where('seller_id', $userId)->byStatus('pending')->count(),
-            'in_progress_orders' => ServiceOrder::where('seller_id', $userId)->byStatus('in_progress')->count(),
-            'completed_orders' => ServiceOrder::where('seller_id', $userId)->byStatus('completed')->count(),
-            'cancelled_orders' => ServiceOrder::where('seller_id', $userId)->byStatus('cancelled')->count(),
-            'total_earnings' => ServiceOrder::where('seller_id', $userId)->byStatus('completed')->sum('total_price'),
-            'pending_earnings' => ServiceOrder::where('seller_id', $userId)->byStatus('in_progress')->sum('total_price'),
+            'total_orders' => $orders()->count(),
+            'pending_orders' => $orders()->byStatus('pending')->count(),
+            'awaiting_payment' => $orders()->byStatus('pending')->where('payment_status', '!=', 'paid')->count(),
+            'in_progress_orders' => $orders()->byStatus('in_progress')->count(),
+            'completed_orders' => $orders()->byStatus('completed')->count(),
+            'cancelled_orders' => $orders()->whereIn('status', ['cancelled', 'refunded'])->count(),
+            'fee_percent' => \App\Helpers\PlatformFeeHelper::percent('services'),
+            'gross_sales' => round((float) $completed()->sum('total_price'), 2),
+            'platform_fees' => round((float) $completed()->sum('platform_fee'), 2),
+            'total_earnings' => round((float) $completed()->sum('seller_amount'), 2),
+            'held_orders' => $inWork()->count(),
+            'held_earnings' => round((float) $inWork()->sum('seller_amount'), 2),
+            // kept for older dashboards: value of work in progress before the fee
+            'pending_earnings' => round((float) $inWork()->sum('total_price'), 2),
         ];
 
         return response()->json([
             'success' => true,
             'data' => $stats,
         ]);
+    }
+
+    /** Services and service_orders.seller_id are keyed by users.user_id, not the JWT customer id. */
+    private function sellerUserId(): ?int
+    {
+        return CommunityAuthHelper::usersUserId(Auth::user(), false);
+    }
+
+    private function isSeller(ServiceOrder $order): bool
+    {
+        $sellerId = $this->sellerUserId();
+
+        return $sellerId !== null && (int) $order->seller_id === $sellerId;
     }
 }

@@ -12,4 +12,12 @@ return [
     | Platform-owned products (business tools) → 100% WWA.
     */
     'platform_fee_percent' => (float) env('PLATFORM_FEE_PERCENT', 15),
+
+    /*
+    | Per-category take-rate overriding platform_fee_percent (category keys from
+    | MarketplaceCategoryMap). Freelance services: 10% admin fee (Clive, Oct 2026).
+    */
+    'category_fee_percent' => [
+        'services' => (float) env('SERVICES_FEE_PERCENT', 10),
+    ],
 ];

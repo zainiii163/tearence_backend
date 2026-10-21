@@ -25,7 +25,8 @@ class CategoryMoneyFlowService
         ?int $payeeUserId = null,
         string $currency = 'USD',
         string $description = '',
-        array $meta = []
+        array $meta = [],
+        string $status = 'completed'
     ): void {
         if ($platformFee > 0.009) {
             $this->record([
@@ -43,6 +44,7 @@ class CategoryMoneyFlowService
                 'payee_user_id' => null,
                 'description' => $description ?: 'Platform fee on sale',
                 'meta' => $meta,
+                'status' => $status,
             ]);
         }
 
@@ -62,8 +64,25 @@ class CategoryMoneyFlowService
                 'payee_user_id' => $payeeUserId,
                 'description' => $description ?: 'Seller share of sale',
                 'meta' => $meta,
+                'status' => $status,
             ]);
         }
+    }
+
+    /**
+     * Moves every ledger row for one sale to a new status, e.g. a service order's
+     * held payment becomes completed (withdrawable) or refunded.
+     */
+    public function setSourceStatus(string $sourceType, string|int $sourceId, string $status): int
+    {
+        if (! Schema::hasTable('category_money_flows')) {
+            return 0;
+        }
+
+        return CategoryMoneyFlow::query()
+            ->where('source_type', $sourceType)
+            ->where('source_id', (string) $sourceId)
+            ->update(['status' => $status, 'updated_at' => now()]);
     }
 
     public function recordPlatformIncome(
