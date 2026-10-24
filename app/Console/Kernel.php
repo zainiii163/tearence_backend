@@ -50,6 +50,12 @@ class Kernel extends ConsoleKernel
                 ->withoutOverlapping()
                 ->runInBackground();
 
+        // Daily advert totals per customer for the dashboard weekly views chart
+        $schedule->command('dashboard:snapshot-stats')
+                ->dailyAt('23:55')
+                ->withoutOverlapping()
+                ->runInBackground();
+
         // Advertiser lead nurture emails (day 2 / day 5)
         $schedule->command('advertiser-leads:process-follow-ups')
                 ->everyFifteenMinutes()

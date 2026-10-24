@@ -204,11 +204,18 @@ class UserAdvertInventoryService
     /** @var array<string, string[]> */
     private array $columnCache = [];
 
+    /** Advert types that are goods for sale, so they can be marked sold (dashboard Sales). */
+    public const SELLABLE_TYPES = ['ads', 'buy-sell', 'properties', 'vehicles', 'books', 'featured', 'promoted', 'sponsored'];
+
+    /** @var array<string, bool>|null advert keys ("type:id") the owner marked as sold */
+    private ?array $soldKeys = null;
+
     public function forCustomer(Customer $customer): self
     {
         $clone = clone $this;
         $clone->customerId = (int) $customer->customer_id;
         $clone->usersUserId = CommunityAuthHelper::usersUserId($customer, false);
+        $clone->soldKeys = null;
 
         return $clone;
     }
@@ -238,6 +245,7 @@ class UserAdvertInventoryService
             'expiring_soon' => $rows->where('expiring_soon', true)->count(),
             'expired' => $rows->where('state', 'expired')->count(),
             'paused' => $rows->where('state', 'paused')->count(),
+            'sold' => $rows->where('state', 'sold')->count(),
             'pending' => $rows->where('state', 'pending')->count(),
             'views' => $sumStat('views'),
             'saves' => $sumStat('saves'),
@@ -340,7 +348,7 @@ class UserAdvertInventoryService
         $state = 'active';
         if (in_array($status, self::REJECTED_STATUSES, true)) {
             $state = 'rejected';
-        } elseif ($status === 'sold' || ($row['sale_status'] ?? null) === 'sold') {
+        } elseif ($status === 'sold' || ($row['sale_status'] ?? null) === 'sold' || isset($this->soldKeys()["{$type}:{$id}"])) {
             $state = 'sold';
         } elseif ($expiresAt && $expiresAt->lt($now) || $status === 'expired') {
             $state = 'expired';
@@ -394,11 +402,50 @@ class UserAdvertInventoryService
                 'days_left' => $promoDaysLeft,
             ] : null,
             'expiring_soon' => $expiringSoon,
+            'price' => is_numeric($price = $this->firstValue($row, ['price', 'sale_price', 'asking_price', 'starting_price', 'amount'])) ? (float) $price : null,
+            'currency' => $this->firstValue($row, ['currency']) ?: null,
             'stats' => $stats,
             'view_path' => $viewPath,
             'manage_path' => '/dashboard?tab='.$source['tab'].'&sub=table',
             'can_pause' => $canPause,
+            'can_mark_sold' => in_array($type, self::SELLABLE_TYPES, true) && in_array($state, ['active', 'paused', 'expired'], true),
         ];
+    }
+
+    /** Owner-marked sales (advert_sales); loaded once per request. */
+    private function soldKeys(): array
+    {
+        if ($this->soldKeys !== null) {
+            return $this->soldKeys;
+        }
+        $this->soldKeys = [];
+        if (Schema::hasTable('advert_sales')) {
+            DB::table('advert_sales')->where('customer_id', $this->customerId)
+                ->get(['advert_type', 'advert_id'])
+                ->each(function ($r) {
+                    $this->soldKeys["{$r->advert_type}:{$r->advert_id}"] = true;
+                });
+        }
+
+        return $this->soldKeys;
+    }
+
+    /** One owned advert row by type and id, or null. */
+    public function find(string $type, string $id): ?array
+    {
+        $source = self::SOURCES[$type] ?? null;
+        if (! $source || ! Schema::hasTable($source['table'])) {
+            return null;
+        }
+        $query = $this->ownedQuery($type, $source);
+        $row = $query?->where($source['pk'], $id)->first();
+
+        return $row ? $this->mapRow($type, $source, (array) $row) : null;
+    }
+
+    public static function sourceFor(string $type): ?array
+    {
+        return self::SOURCES[$type] ?? null;
     }
 
     private function columns(string $table): array

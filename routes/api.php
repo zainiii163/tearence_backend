@@ -1163,6 +1163,13 @@ Route::group([
         Route::delete('/finance/entries/{id}', [DashboardFinanceController::class, 'destroyEntry'])->whereNumber('id');
         Route::put('/finance/budget', [DashboardFinanceController::class, 'updateBudget']);
         Route::get('/adverts', [MyAdvertsController::class, 'index']);
+        Route::get('/performance', [\App\Http\Controllers\Api\DashboardPerformanceController::class, 'show']);
+        Route::post('/adverts/{type}/{id}/sold', [\App\Http\Controllers\Api\DashboardPerformanceController::class, 'markSold'])
+            ->where('type', '[a-z-]+')
+            ->where('id', '[A-Za-z0-9-]+');
+        Route::delete('/adverts/{type}/{id}/sold', [\App\Http\Controllers\Api\DashboardPerformanceController::class, 'unmarkSold'])
+            ->where('type', '[a-z-]+')
+            ->where('id', '[A-Za-z0-9-]+');
         Route::get('/likes', [MyLikesController::class, 'index']);
         Route::put('/adverts/{type}/{id}/status', [MyAdvertsController::class, 'updateStatus'])
             ->where('type', '[a-z-]+')
