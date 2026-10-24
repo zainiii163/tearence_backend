@@ -84,7 +84,15 @@ class ServiceController extends Controller
             $sortBy = $request->sort_by ?? 'created_at';
             $sortOrder = $request->sort_order ?? 'desc';
 
-            if (! $request->filled('sort_by') || $sortBy === 'created_at') {
+            if ($request->filled('search') && ! $request->filled('sort_by')) {
+                // Searching: closest matches first, paid placement breaks ties
+                $query->orderByRelevance($request->search)
+                    ->orderByRaw("CASE
+                    WHEN promotion_type IN ('featured','sponsored','network_boost') THEN 0
+                    WHEN promotion_type = 'promoted' THEN 1
+                    ELSE 2 END")
+                    ->orderBy('created_at', 'desc');
+            } elseif (! $request->filled('sort_by') || $sortBy === 'created_at') {
                 $query->orderByRaw("CASE
                     WHEN promotion_type IN ('featured','sponsored','network_boost') THEN 0
                     WHEN promotion_type = 'promoted' THEN 1

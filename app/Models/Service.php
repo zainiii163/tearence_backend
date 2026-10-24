@@ -249,13 +249,82 @@ class Service extends Model
         };
     }
 
-    // Search functionality
+    private const SEARCH_STOP_WORDS = ['a', 'an', 'and', 'the', 'for', 'of', 'to', 'in', 'on', 'my', 'me', 'i', 'need', 'want', 'with', 'service', 'services'];
+
+    /**
+     * Words to search on: lowercased, stop words dropped, simple plurals reduced
+     * ("logos" -> "logo", "agencies" -> "agenc") so near matches still count.
+     */
+    public static function searchWords(?string $term): array
+    {
+        $words = preg_split('/[^\p{L}\p{N}]+/u', mb_strtolower((string) $term), -1, PREG_SPLIT_NO_EMPTY);
+        $out = [];
+        foreach ($words as $w) {
+            if (mb_strlen($w) < 2 || in_array($w, self::SEARCH_STOP_WORDS, true)) {
+                continue;
+            }
+            if (mb_strlen($w) > 4 && str_ends_with($w, 'ies')) {
+                $w = mb_substr($w, 0, -3);
+            } elseif (mb_strlen($w) > 3 && str_ends_with($w, 's') && ! str_ends_with($w, 'ss')) {
+                $w = mb_substr($w, 0, -1);
+            }
+            $out[$w] = true;
+        }
+
+        return array_slice(array_keys($out), 0, 6);
+    }
+
+    private static function likeTerm(string $word): string
+    {
+        return '%'.addcslashes($word, '%_\\').'%';
+    }
+
+    // Search: any word in the title, tagline, description or category name
     public function scopeSearch($query, $term)
     {
-        return $query->where(function ($q) use ($term) {
-            $q->where('title', 'LIKE', "%{$term}%")
-              ->orWhere('description', 'LIKE', "%{$term}%")
-              ->orWhere('tagline', 'LIKE', "%{$term}%");
+        $words = self::searchWords($term);
+        if (! $words) {
+            return $query;
+        }
+
+        return $query->where(function ($q) use ($words) {
+            foreach ($words as $word) {
+                $like = self::likeTerm($word);
+                $q->orWhere('title', 'LIKE', $like)
+                    ->orWhere('tagline', 'LIKE', $like)
+                    ->orWhere('description', 'LIKE', $like)
+                    ->orWhereHas('category', function ($c) use ($like) {
+                        $c->where('name', 'LIKE', $like)
+                            ->orWhere('slug', 'LIKE', $like)
+                            ->orWhereHas('parent', fn ($p) => $p->where('name', 'LIKE', $like));
+                    });
+            }
         });
+    }
+
+    /**
+     * Closest matches first: the whole phrase in the title, then how many words hit the
+     * title, tagline, category and description.
+     */
+    public function scopeOrderByRelevance($query, $term)
+    {
+        $words = self::searchWords($term);
+        if (! $words) {
+            return $query;
+        }
+
+        $parts = ['(CASE WHEN services.title LIKE ? THEN 20 ELSE 0 END)'];
+        $bindings = [self::likeTerm(trim(mb_strtolower((string) $term)))];
+        foreach ($words as $word) {
+            $like = self::likeTerm($word);
+            $parts[] = '(CASE WHEN services.title LIKE ? THEN 6 ELSE 0 END)';
+            $parts[] = '(CASE WHEN services.tagline LIKE ? THEN 3 ELSE 0 END)';
+            $parts[] = '(CASE WHEN EXISTS (SELECT 1 FROM service_categories sc LEFT JOIN service_categories sp ON sp.id = sc.parent_id
+                WHERE sc.id = services.category_id AND (sc.name LIKE ? OR sp.name LIKE ?)) THEN 4 ELSE 0 END)';
+            $parts[] = '(CASE WHEN services.description LIKE ? THEN 1 ELSE 0 END)';
+            array_push($bindings, $like, $like, $like, $like, $like);
+        }
+
+        return $query->orderByRaw('('.implode(' + ', $parts).') DESC', $bindings);
     }
 }
