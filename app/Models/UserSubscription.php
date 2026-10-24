@@ -21,6 +21,8 @@ class UserSubscription extends Model
         'amount_paid',
         'currency',
         'meta',
+        'billing_cycle',
+        'credits_granted_through',
     ];
 
     protected $casts = [
@@ -29,6 +31,7 @@ class UserSubscription extends Model
         'cancelled_at' => 'datetime',
         'amount_paid' => 'decimal:2',
         'meta' => 'array',
+        'credits_granted_through' => 'datetime',
     ];
 
     public function plan()

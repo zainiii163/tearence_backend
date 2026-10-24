@@ -14,6 +14,9 @@ class OnboardingPromoCreditService
 
     public const TIERS = ['promoted', 'featured', 'sponsored'];
 
+    /** Tiers a credit can pay for at checkout. "paid" credits come from memberships only. */
+    public const REDEEMABLE_TIERS = ['paid', 'promoted', 'featured', 'sponsored'];
+
     public function normalizePlatform(?string $platform): string
     {
         $p = strtolower(trim((string) $platform));
@@ -33,7 +36,7 @@ class OnboardingPromoCreditService
         if ($t === 'all') {
             return 'all';
         }
-        if (in_array($t, self::TIERS, true)) {
+        if (in_array($t, self::REDEEMABLE_TIERS, true)) {
             return $t;
         }
 
@@ -206,6 +209,7 @@ class OnboardingPromoCreditService
         if (! Schema::hasTable('customer_promo_credits')) {
             return [];
         }
+        $this->topUpMembershipCredits($customerId);
 
         $rows = CustomerPromoCredit::query()
             ->where('customer_id', $customerId)
@@ -239,6 +243,7 @@ class OnboardingPromoCreditService
         if (! Schema::hasTable('customer_promo_credits')) {
             return ['ok' => false, 'message' => 'No promo credits available'];
         }
+        $this->topUpMembershipCredits($customerId);
 
         return DB::transaction(function () use ($customerId, $tier, $listingType, $listingId) {
             $credit = CustomerPromoCredit::query()
@@ -286,6 +291,7 @@ class OnboardingPromoCreditService
         if (! $tier || $tier === 'all' || ! Schema::hasTable('customer_promo_credits')) {
             return false;
         }
+        $this->topUpMembershipCredits($customerId);
 
         return CustomerPromoCredit::query()
             ->where('customer_id', $customerId)
@@ -295,5 +301,15 @@ class OnboardingPromoCreditService
                 $q->whereNull('expires_at')->orWhere('expires_at', '>', now());
             })
             ->exists();
+    }
+
+    /** Grant this month's membership allowance if it has not been granted yet. */
+    private function topUpMembershipCredits(int $customerId): void
+    {
+        try {
+            app(SubscriptionMembershipService::class)->ensureMonthlyCreditsForCustomerId($customerId);
+        } catch (\Throwable $e) {
+            report($e);
+        }
     }
 }

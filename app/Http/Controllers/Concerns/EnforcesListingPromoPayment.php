@@ -41,7 +41,7 @@ trait EnforcesListingPromoPayment
         string|int $listingId,
         bool $autoIfAvailable = true
     ): ?array {
-        if (! in_array($canonicalTier, OnboardingPromoCreditService::TIERS, true)) {
+        if (! in_array($canonicalTier, OnboardingPromoCreditService::REDEEMABLE_TIERS, true)) {
             return null;
         }
 

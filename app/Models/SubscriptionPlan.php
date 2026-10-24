@@ -24,6 +24,10 @@ class SubscriptionPlan extends Model
         'marketing_toolkit',
         'is_active',
         'sort_order',
+        'price_yearly',
+        'templates',
+        'calculators',
+        'business_page_ads',
     ];
 
     protected $casts = [
@@ -35,6 +39,10 @@ class SubscriptionPlan extends Model
         'support_included' => 'boolean',
         'marketing_toolkit' => 'boolean',
         'is_active' => 'boolean',
+        'price_yearly' => 'decimal:2',
+        'templates' => 'boolean',
+        'calculators' => 'boolean',
+        'business_page_ads' => 'integer',
     ];
 
     public function subscriptions()

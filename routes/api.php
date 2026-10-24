@@ -757,6 +757,9 @@ Route::group([
 
         Route::get('/{id}/listings', [BusinessController::class, 'listings']);
 
+        // Members' adverts on their business page
+        Route::get('/{id}/member-adverts', [SubscriptionController::class, 'businessPageAdverts']);
+
         Route::get('/{id}/reviews', [\App\Http\Controllers\Api\SiteReviewController::class, 'businessIndex']);
 
         Route::post('/{id}/reviews', [\App\Http\Controllers\Api\SiteReviewController::class, 'businessStore'])
@@ -2497,21 +2500,12 @@ Route::group([
     });
 
     // Subscription plans
-    Route::group(['prefix' => 'subscriptions'], function () {
+    // Memberships: dashboard only (signed in)
+    Route::group(['prefix' => 'subscriptions', 'middleware' => 'jwt.auth'], function () {
         Route::get('/plans', [SubscriptionController::class, 'plans']);
-        Route::get('/status', [SubscriptionController::class, 'status'])
-            ->middleware('jwt.auth');
-        Route::get('/entitlements', [SubscriptionController::class, 'entitlements'])
-            ->middleware('jwt.auth');
-        Route::post('/purchase', [SubscriptionController::class, 'purchase'])
-            ->middleware('jwt.auth')
-            ->middleware('throttle:payments');
-        Route::post('/cancel', [SubscriptionController::class, 'cancel'])
-            ->middleware('jwt.auth');
-        Route::post('/check-entitlement', [SubscriptionController::class, 'checkEntitlement'])
-            ->middleware('jwt.auth');
-        Route::post('/consume-entitlement', [SubscriptionController::class, 'consumeEntitlement'])
-            ->middleware('jwt.auth');
+        Route::get('/status', [SubscriptionController::class, 'status']);
+        Route::post('/purchase', [SubscriptionController::class, 'purchase'])->middleware('throttle:payments');
+        Route::post('/cancel', [SubscriptionController::class, 'cancel']);
     });
 
     // Marketing toolkits

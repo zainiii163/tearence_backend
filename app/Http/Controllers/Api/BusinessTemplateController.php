@@ -585,6 +585,38 @@ class BusinessTemplateController extends Controller
             ]);
         }
 
+        // Members: Worldwide Adverts' own templates are included in the subscription
+        if (! $template->user_id && $customerId
+            && app(\App\Services\SubscriptionMembershipService::class)->hasFeature((int) $customerId, 'templates')) {
+            $included = TemplatePurchase::create([
+                'customer_id' => $customerId,
+                'business_template_id' => $template->id,
+                'template_slug' => $template->slug,
+                'title' => $template->title,
+                'file_url' => $template->file_url,
+                'price_paid' => 0,
+                'fee_percent' => 0,
+                'platform_fee' => 0,
+                'seller_amount' => 0,
+                'payment_method' => 'subscription',
+                'payment_status' => 'pending',
+            ]);
+            $included->paid_at = now();
+            $included->markCompleted('subscription');
+
+            return response()->json([
+                'success' => true,
+                'message' => 'Included in your membership.',
+                'data' => [
+                    'purchase_id' => $included->id,
+                    'payment_status' => 'completed',
+                    'download_token' => $included->download_token,
+                    'download_url' => url('/api/v1/business-templates/download/'.$included->download_token),
+                    'expires_at' => $included->download_token_expires_at,
+                ],
+            ]);
+        }
+
         $pending = TemplatePurchase::where('customer_id', $customerId)
             ->where('business_template_id', $template->id)
             ->where('payment_status', 'pending')

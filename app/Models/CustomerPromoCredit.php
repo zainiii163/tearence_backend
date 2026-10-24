@@ -20,6 +20,7 @@ class CustomerPromoCredit extends Model
         'duration_days',
         'source',
         'expires_at',
+        'user_subscription_id',
     ];
 
     protected $casts = [
