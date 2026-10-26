@@ -48,6 +48,7 @@ class DashboardPerformanceService
         $soldCount = $sales['count'];
 
         return [
+            'adverts' => $this->advertAnalytics($rows, $summary, $sales),
             'rings' => [
                 'active_ads' => [
                     'label' => 'Active ads',
@@ -211,6 +212,53 @@ class DashboardPerformanceService
             'totals' => $byCurrency->all(),
             'display' => $this->moneyDisplay($byCurrency),
             'items' => $items->take(20)->all(),
+        ];
+    }
+
+    /**
+     * Top of the dashboard (Clive, Oct 2026): how the customer's adverts are doing,
+     * as likes, shares, enquiries and sales, in total and per advert.
+     */
+    private function advertAnalytics(Collection $rows, array $summary, array $sales): array
+    {
+        $soldByKey = collect($sales['items'])->keyBy(fn ($s) => "{$s['type']}:{$s['id']}");
+        $activity = fn ($r) => ($r['stats']['saves'] ?? 0) + ($r['stats']['shares'] ?? 0)
+            + ($r['stats']['enquiries'] ?? 0) + ($r['stats']['applications'] ?? 0);
+
+        $items = $rows->whereIn('state', ['active', 'paused', 'sold', 'expired'])
+            ->sortByDesc(fn ($r) => [$activity($r), $r['stats']['views'] ?? 0])
+            ->take(8)
+            ->map(function ($r) use ($soldByKey) {
+                $sale = $soldByKey->get($r['key']);
+
+                return [
+                    'key' => $r['key'],
+                    'title' => $r['title'],
+                    'type_label' => $r['type_label'],
+                    'state' => $r['state'],
+                    'view_path' => $r['view_path'],
+                    'views' => $r['stats']['views'] ?? 0,
+                    'likes' => $r['stats']['saves'] ?? 0,
+                    'shares' => $r['stats']['shares'] ?? 0,
+                    'enquiries' => ($r['stats']['enquiries'] ?? 0) + ($r['stats']['applications'] ?? 0),
+                    'sold' => $sale ? ['price' => $sale['price'], 'currency' => $sale['currency']] : null,
+                ];
+            })
+            ->values()
+            ->all();
+
+        return [
+            'totals' => [
+                'adverts' => $summary['total'],
+                'live' => $summary['active'],
+                'views' => $summary['views'],
+                'likes' => $summary['saves'],
+                'shares' => $summary['shares'],
+                'enquiries' => $summary['enquiries'],
+                'sales' => $sales['count'],
+                'sales_display' => $sales['display'],
+            ],
+            'items' => $items,
         ];
     }
 

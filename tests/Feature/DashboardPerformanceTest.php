@@ -133,4 +133,36 @@ class DashboardPerformanceTest extends TestCase
         $this->assertSame(18, $byDate['2026-10-24']);
         $this->assertSame('2026-10-21', $week['tracking_since']);
     }
+
+    public function test_shares_likes_enquiries_and_sales_head_the_dashboard(): void
+    {
+        $owner = $this->customer();
+        $bag = $this->advert($owner);
+        $this->advert($owner, ['title' => 'Old lamp', 'views_count' => 5, 'saves_count' => 0]);
+
+        // Guests share the bag twice
+        $this->postJson("/api/v1/adverts/buy-sell/{$bag}/share", ['channel' => 'whatsapp'])->assertOk();
+        $this->postJson("/api/v1/adverts/buy-sell/{$bag}/share")->assertOk();
+        $this->postJson("/api/v1/dashboard/adverts/buy-sell/{$bag}/sold", ['price' => 10], $this->auth($owner))->assertOk();
+
+        $adverts = $this->getJson('/api/v1/dashboard/performance', $this->auth($owner))->json('data.adverts');
+
+        $this->assertSame(2, $adverts['totals']['adverts']);
+        $this->assertSame(4, $adverts['totals']['likes']);
+        $this->assertSame(2, $adverts['totals']['shares']);
+        $this->assertSame(1, $adverts['totals']['sales']);
+        $this->assertSame('£10', $adverts['totals']['sales_display']);
+
+        $top = $adverts['items'][0];
+        $this->assertSame('Leather bag', $top['title']);
+        $this->assertSame(2, $top['shares']);
+        $this->assertSame(4, $top['likes']);
+        $this->assertSame(10.0, (float) $top['sold']['price']);
+    }
+
+    public function test_sharing_an_unknown_advert_is_refused(): void
+    {
+        $this->postJson('/api/v1/adverts/buy-sell/'.Str::uuid().'/share')->assertNotFound();
+        $this->postJson('/api/v1/adverts/not-a-type/1/share')->assertNotFound();
+    }
 }

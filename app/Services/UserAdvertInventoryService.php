@@ -188,6 +188,15 @@ class UserAdvertInventoryService
             'stats' => ['views' => ['views']],
             'view' => null, 'tab' => 'templates',
         ],
+        'visas' => [
+            'label' => 'Visa / scholarship', 'table' => 'visa_scholarships', 'pk' => 'id',
+            'owner' => 'customer', 'owner_column' => 'customer_id',
+            'title' => ['title'], 'image' => ['image'],
+            'expires' => ['deadline'],
+            'promotions' => [],
+            'stats' => ['views' => ['views_count']],
+            'view' => '/visas-scholarships/{id}', 'tab' => 'visas',
+        ],
     ];
 
     /** Status values that mean the owner switched the advert off. */
@@ -210,12 +219,16 @@ class UserAdvertInventoryService
     /** @var array<string, bool>|null advert keys ("type:id") the owner marked as sold */
     private ?array $soldKeys = null;
 
+    /** @var array<string, int>|null share counts by advert key ("type:id") */
+    private ?array $shareCounts = null;
+
     public function forCustomer(Customer $customer): self
     {
         $clone = clone $this;
         $clone->customerId = (int) $customer->customer_id;
         $clone->usersUserId = CommunityAuthHelper::usersUserId($customer, false);
         $clone->soldKeys = null;
+        $clone->shareCounts = null;
 
         return $clone;
     }
@@ -251,6 +264,7 @@ class UserAdvertInventoryService
             'saves' => $sumStat('saves'),
             'enquiries' => $sumStat('enquiries') + $sumStat('applications'),
             'clicks' => $sumStat('clicks'),
+            'shares' => $sumStat('shares'),
         ];
     }
 
@@ -372,6 +386,9 @@ class UserAdvertInventoryService
                 $stats[$key] = (int) $value;
             }
         }
+        if ($shares = $this->shareCounts()["{$type}:{$id}"] ?? 0) {
+            $stats['shares'] = $shares;
+        }
 
         $slug = $row['slug'] ?? null;
         $viewPath = $source['view'] ?? null;
@@ -428,6 +445,26 @@ class UserAdvertInventoryService
         }
 
         return $this->soldKeys;
+    }
+
+    /** Shares of every advert, loaded once per request (shares are counted per advert, not per owner). */
+    private function shareCounts(): array
+    {
+        if ($this->shareCounts !== null) {
+            return $this->shareCounts;
+        }
+        $this->shareCounts = [];
+        if (Schema::hasTable('advert_shares')) {
+            DB::table('advert_shares')
+                ->selectRaw('advert_type, advert_id, COUNT(*) as total')
+                ->groupBy('advert_type', 'advert_id')
+                ->get()
+                ->each(function ($r) {
+                    $this->shareCounts["{$r->advert_type}:{$r->advert_id}"] = (int) $r->total;
+                });
+        }
+
+        return $this->shareCounts;
     }
 
     /** One owned advert row by type and id, or null. */

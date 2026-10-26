@@ -1149,6 +1149,20 @@ Route::group([
 
 
 
+    // Share button on any advert page (feeds the owner's dashboard shares)
+    Route::post('/adverts/{type}/{id}/share', [\App\Http\Controllers\Api\AdvertShareController::class, 'store'])
+        ->where('type', '[a-z-]+')
+        ->where('id', '[A-Za-z0-9-]+')
+        ->middleware('throttle:30,1');
+
+    // Visas & Scholarships: members only; members' posts wait for admin approval
+    Route::group(['prefix' => 'visas-scholarships', 'middleware' => 'jwt.auth'], function () {
+        Route::get('/', [\App\Http\Controllers\Api\VisaScholarshipController::class, 'index']);
+        Route::get('/mine', [\App\Http\Controllers\Api\VisaScholarshipController::class, 'mine']);
+        Route::post('/', [\App\Http\Controllers\Api\VisaScholarshipController::class, 'store'])->middleware('throttle:10,1');
+        Route::get('/{id}', [\App\Http\Controllers\Api\VisaScholarshipController::class, 'show'])->whereNumber('id');
+    });
+
     // dashboard
 
     Route::group(['prefix' => 'dashboard', 'middleware' => 'jwt.auth'], function () {

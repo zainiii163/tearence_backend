@@ -1,0 +1,89 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Models\Customer;
+use App\Models\VisaScholarship;
+use App\Services\VisaScholarshipService;
+use Illuminate\Foundation\Testing\DatabaseTransactions;
+use Illuminate\Support\Str;
+use Tests\TestCase;
+use Tymon\JWTAuth\Facades\JWTAuth;
+
+/**
+ * Visas & Scholarships (Clive, Oct 2026): sign-in to view, members' posts need admin approval.
+ */
+class VisaScholarshipTest extends TestCase
+{
+    use DatabaseTransactions;
+
+    private function customer(): Customer
+    {
+        return Customer::forceCreate([
+            'customer_uid' => Str::random(10),
+            'first_name' => 'Ada',
+            'last_name' => 'Member',
+            'email' => Str::random(8).'@example.test',
+            'password_hash' => bcrypt('secret'),
+        ]);
+    }
+
+    private function auth(Customer $c): array
+    {
+        // JWT keeps the previous request's token between test requests (each is a new process in production)
+        $this->app->forgetInstance('tymon.jwt.auth');
+        $this->app->forgetInstance('tymon.jwt');
+        $this->app['auth']->forgetGuards();
+
+        return ['Authorization' => 'Bearer '.JWTAuth::fromUser($c)];
+    }
+
+    public function test_guests_cannot_view(): void
+    {
+        $this->getJson('/api/v1/visas-scholarships')->assertUnauthorized();
+    }
+
+    public function test_member_post_waits_for_approval_then_shows(): void
+    {
+        $member = $this->customer();
+        $viewer = $this->customer();
+
+        $id = $this->postJson('/api/v1/visas-scholarships', [
+            'kind' => 'scholarship',
+            'title' => 'Chevening Scholarship 2027',
+            'country' => 'United Kingdom',
+            'description' => 'Fully funded master\'s study in the UK.',
+            'link_url' => 'https://www.chevening.org/scholarships/',
+        ], $this->auth($member))
+            ->assertCreated()
+            ->json('data.id');
+
+        $this->assertSame('pending', VisaScholarship::find($id)->status);
+        $this->assertSame([], $this->getJson('/api/v1/visas-scholarships', $this->auth($viewer))->json('data'));
+        $this->getJson("/api/v1/visas-scholarships/{$id}", $this->auth($viewer))->assertNotFound();
+        // The poster still sees their own pending post
+        $this->assertSame('pending', $this->getJson('/api/v1/visas-scholarships/mine', $this->auth($member))->json('data.0.status'));
+
+        app(VisaScholarshipService::class)->approve(VisaScholarship::find($id));
+
+        $list = $this->getJson('/api/v1/visas-scholarships?kind=scholarship', $this->auth($viewer))->assertOk()->json('data');
+        $this->assertSame([$id], collect($list)->pluck('id')->all());
+        $this->getJson("/api/v1/visas-scholarships/{$id}", $this->auth($viewer))->assertOk();
+        $this->assertSame(1, VisaScholarship::find($id)->views_count);
+        $this->assertDatabaseHas('customer_notifications', ['customer_id' => $member->customer_id, 'type' => 'visa_scholarship_approved']);
+    }
+
+    public function test_rejected_post_stays_hidden(): void
+    {
+        $member = $this->customer();
+        $post = VisaScholarship::create([
+            'customer_id' => $member->customer_id, 'kind' => 'visa', 'title' => 'Fake visa agent',
+            'description' => 'Pay us', 'status' => 'pending',
+        ]);
+
+        app(VisaScholarshipService::class)->reject($post, 'Not an official source');
+
+        $this->assertSame([], $this->getJson('/api/v1/visas-scholarships', $this->auth($this->customer()))->json('data'));
+        $this->assertSame('Not an official source', $post->fresh()->rejection_reason);
+    }
+}
