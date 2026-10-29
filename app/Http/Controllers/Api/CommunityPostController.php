@@ -947,7 +947,7 @@ class CommunityPostController extends Controller
      */
     public function share(Request $request, $id)
     {
-        $post = CommunityPost::with(['communities:id,slug,community_id'])->findOrFail($id);
+        $post = CommunityPost::with(['communities:community_id,slug'])->findOrFail($id);
         $post->incrementShares();
 
         $frontend = rtrim(config('app.frontend_url', env('FRONTEND_URL', 'https://worldwideadverts.info')), '/');

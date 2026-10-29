@@ -2,7 +2,11 @@
 
 namespace App\Exceptions;
 
+use Illuminate\Auth\Access\AuthorizationException;
+use Illuminate\Auth\AuthenticationException;
 use Illuminate\Foundation\Exceptions\Handler as ExceptionHandler;
+use Illuminate\Validation\ValidationException;
+use Symfony\Component\HttpKernel\Exception\HttpExceptionInterface;
 use Throwable;
 
 class Handler extends ExceptionHandler
@@ -46,5 +50,40 @@ class Handler extends ExceptionHandler
         $this->reportable(function (Throwable $e) {
             //
         });
+
+        // Admin panel (Clive, Oct 2026): signed-in admins see what failed instead of a bare
+        // "500 Server Error", so problems can be reported and fixed quickly.
+        $this->renderable(function (Throwable $e, $request) {
+            if ($e instanceof HttpExceptionInterface
+                || $e instanceof ValidationException
+                || $e instanceof AuthenticationException
+                || $e instanceof AuthorizationException
+                || ! $this->isAdminPanelRequest($request)
+                || ! auth('admin-web')->check()) {
+                return null;
+            }
+
+            $message = e(\Illuminate\Support\Str::limit($e->getMessage(), 600));
+            $where = e(class_basename($e).' in '.basename($e->getFile()).':'.$e->getLine());
+
+            return response(
+                '<div style="font-family:system-ui,sans-serif;padding:24px;max-width:720px;margin:auto">'
+                .'<h2 style="margin:0 0 8px;color:#b91c1c">Something went wrong</h2>'
+                ."<p style=\"margin:0 0 12px\">{$message}</p>"
+                ."<p style=\"margin:0;color:#64748b;font-size:13px\">{$where}. Please send this message to support.</p>"
+                .'</div>',
+                500
+            );
+        });
+    }
+
+    private function isAdminPanelRequest($request): bool
+    {
+        if ($request->is('admin', 'admin/*')) {
+            return true;
+        }
+
+        return $request->is('livewire/*')
+            && str_contains((string) $request->headers->get('referer'), '/admin');
     }
 }
