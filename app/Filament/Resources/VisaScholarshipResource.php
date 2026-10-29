@@ -54,7 +54,9 @@ class VisaScholarshipResource extends Resource
                     ->required(),
                 Forms\Components\TextInput::make('title')->required()->maxLength(200)->columnSpanFull(),
                 Forms\Components\TextInput::make('link_url')
-                    ->label('Link')
+                    ->label('Application / service website')
+                    ->required()
+                    ->rules(['regex:/^https?:\/\//i'])
                     ->url()
                     ->maxLength(500)
                     ->helperText('Official page where people apply or read more.')

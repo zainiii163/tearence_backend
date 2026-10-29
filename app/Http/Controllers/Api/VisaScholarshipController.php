@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Models\Customer;
+use App\Models\CustomerBusiness;
 use App\Models\VisaScholarship;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -51,6 +52,7 @@ class VisaScholarshipController extends Controller
                 'last_page' => $page->lastPage(),
                 'total' => $page->total(),
             ],
+            'can_submit' => CustomerBusiness::where('customer_id', $this->customer()->customer_id)->where('status', 'active')->exists(),
             'countries' => VisaScholarship::approved()->whereNotNull('country')
                 ->distinct()->orderBy('country')->pluck('country'),
         ]);
@@ -86,13 +88,15 @@ class VisaScholarshipController extends Controller
     public function store(Request $request): JsonResponse
     {
         $customer = $this->customer();
+        abort_unless(CustomerBusiness::where('customer_id', $customer->customer_id)->where('status', 'active')->exists(), 403, 'Only business profiles can submit related services for WWA review.');
+
         $data = $request->validate([
             'kind' => ['required', 'in:'.implode(',', array_keys(VisaScholarship::KINDS))],
             'title' => ['required', 'string', 'max:200'],
             'country' => ['nullable', 'string', 'max:100'],
             'provider' => ['nullable', 'string', 'max:150'],
             'description' => ['required', 'string', 'max:10000'],
-            'link_url' => ['nullable', 'url', 'max:500'],
+            'link_url' => ['required', 'url', 'regex:/^https?:\/\//i', 'max:500'],
             'deadline' => ['nullable', 'date'],
             'image' => ['nullable', 'image', 'max:5120'],
         ]);

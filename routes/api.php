@@ -1155,6 +1155,8 @@ Route::group([
         ->where('id', '[A-Za-z0-9-]+')
         ->middleware('throttle:30,1');
 
+    Route::post('/help/messages', [\App\Http\Controllers\Api\HelpMessageController::class, 'store'])->middleware(['jwt.auth', 'throttle:5,1']);
+
     // Visas & Scholarships: members only; members' posts wait for admin approval
     Route::group(['prefix' => 'visas-scholarships', 'middleware' => 'jwt.auth'], function () {
         Route::get('/', [\App\Http\Controllers\Api\VisaScholarshipController::class, 'index']);

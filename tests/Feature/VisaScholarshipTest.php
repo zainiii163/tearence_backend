@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Models\Customer;
+use App\Models\CustomerBusiness;
 use App\Models\VisaScholarship;
 use App\Services\VisaScholarshipService;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
@@ -47,6 +48,7 @@ class VisaScholarshipTest extends TestCase
     {
         $member = $this->customer();
         $viewer = $this->customer();
+        CustomerBusiness::create(['customer_id' => $member->customer_id, 'business_name' => 'Study services', 'business_phone_number' => '123', 'business_address' => 'London', 'business_email' => $member->email, 'slug' => Str::random(12)]);
 
         $id = $this->postJson('/api/v1/visas-scholarships', [
             'kind' => 'scholarship',
@@ -71,6 +73,23 @@ class VisaScholarshipTest extends TestCase
         $this->getJson("/api/v1/visas-scholarships/{$id}", $this->auth($viewer))->assertOk();
         $this->assertSame(1, VisaScholarship::find($id)->views_count);
         $this->assertDatabaseHas('customer_notifications', ['customer_id' => $member->customer_id, 'type' => 'visa_scholarship_approved']);
+    }
+
+    public function test_personal_members_cannot_submit(): void
+    {
+        $this->postJson('/api/v1/visas-scholarships', [
+            'kind' => 'visa', 'title' => 'Route', 'description' => 'Details',
+            'link_url' => 'https://example.com/apply', 'posted_by_admin' => true, 'status' => 'approved',
+        ], $this->auth($this->customer()))->assertForbidden();
+    }
+
+    public function test_business_submissions_require_a_website(): void
+    {
+        $member = $this->customer();
+        CustomerBusiness::create(['customer_id' => $member->customer_id, 'business_name' => 'Study services', 'business_phone_number' => '123', 'business_address' => 'London', 'business_email' => $member->email, 'slug' => Str::random(12)]);
+        $this->postJson('/api/v1/visas-scholarships', [
+            'kind' => 'visa', 'title' => 'Visa service', 'description' => 'Details',
+        ], $this->auth($member))->assertUnprocessable()->assertJsonValidationErrors('link_url');
     }
 
     public function test_rejected_post_stays_hidden(): void
