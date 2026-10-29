@@ -245,6 +245,8 @@ class BuySellController extends Controller
                 $data['images'] = array_values($images);
             }
         }
+        // images has no DB default; adverts posted without photos (e.g. from the developer API) need []
+        $data['images'] = $data['images'] ?? [];
 
         // Log all specification fields for debugging
         \Log::info('Creating advert with data:', [

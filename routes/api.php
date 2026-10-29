@@ -175,6 +175,7 @@ use App\Http\Controllers\Api\LocalAreaAlertController;
 use App\Http\Controllers\Api\UserInsightsController;
 use App\Http\Controllers\Api\DashboardFinanceController;
 use App\Http\Controllers\Api\MyAdvertsController;
+use App\Http\Controllers\Api\DeveloperController;
 use App\Http\Controllers\Api\MyLikesController;
 
 use App\Http\Controllers\Api\BuySellController;
@@ -3774,6 +3775,29 @@ Route::group([
 
         Route::get('/{id}', [CommunityController::class, 'show']);
         Route::get('/{id}/members', [CommunityController::class, 'members']);
+    });
+
+    // Developer API (Clive, Oct 2026): members create keys on the Developer page,
+    // then their apps call the key routes with "X-Api-Key: wwa_live_...".
+    Route::group(['prefix' => 'developer'], function () {
+        Route::group(['middleware' => 'jwt.auth'], function () {
+            Route::get('/keys', [DeveloperController::class, 'keys']);
+            Route::post('/keys', [DeveloperController::class, 'createKey']);
+            Route::delete('/keys/{id}', [DeveloperController::class, 'revokeKey'])->whereNumber('id');
+        });
+
+        Route::group(['middleware' => ['developer.key', 'throttle:60,1']], function () {
+            Route::get('/me', [DeveloperController::class, 'me']);
+            Route::get('/adverts', [MyAdvertsController::class, 'index']);
+            Route::get('/adverts/categories', [BuySellController::class, 'categories']);
+            Route::post('/adverts', [BuySellController::class, 'store'])->middleware('verified.to.post');
+            Route::put('/adverts/{id}', [BuySellController::class, 'update']);
+            Route::delete('/adverts/{id}', [BuySellController::class, 'destroy']);
+            Route::get('/social-hub/communities', [CommunityController::class, 'myCommunities']);
+            Route::post('/social-hub/posts', [CommunityPostController::class, 'store'])->middleware('verified.to.post');
+            Route::get('/templates', [BusinessTemplateController::class, 'index']);
+            Route::post('/share-links', [DeveloperController::class, 'shareLinks']);
+        });
     });
 
     // Friendships API Routes (Social Hub friend requests)
