@@ -338,6 +338,10 @@ Route::group([
         Route::get('/video-ad-agent/history', [\App\Http\Controllers\Api\V1\VideoAdvertAgentController::class, 'history']);
     });
 
+    // Assistant drafts a Buy & Sell advert from a short description (member reviews and submits)
+    Route::post('/ai-post-assistant/draft', [\App\Http\Controllers\Api\AiPostAssistantController::class, 'draft'])
+        ->middleware(['jwt.auth', 'throttle:30,1']);
+
     // AI Advertiser acquisition assistant (public, rate-limited)
     Route::prefix('advertiser-leads')->group(function () {
         Route::get('/config', [\App\Http\Controllers\Api\AdvertiserLeadController::class, 'config']);
