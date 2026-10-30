@@ -29,7 +29,7 @@ class StoreBookRequest extends FormRequest
             'short_description' => 'nullable|string|max:500',
             'price' => 'nullable|numeric|min:0|max:99999.99',
             'is_free' => 'nullable|boolean',
-            'content_kind' => ['nullable', 'string', Rule::in(['book', 'course', 'guide', 'manual'])],
+            'content_kind' => ['nullable', 'string', Rule::in(['book', 'course', 'guide', 'manual', 'advert'])],
             'currency' => 'nullable|string|size:3|in:USD,GBP,EUR,JPY,CAD,AUD',
             'book_type' => ['required', 'string', Rule::in(['fiction', 'non-fiction', 'children', 'poetry', 'academic', 'self-help', 'business', 'other'])],
             'genre' => 'required|string|max:100',

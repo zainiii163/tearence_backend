@@ -30,6 +30,7 @@ class Book extends Model
         'course' => 'Course',
         'guide' => 'Book guide',
         'manual' => 'Manual',
+        'advert' => 'Advert',
     ];
 
     protected $appends = ['cover_image_url'];
