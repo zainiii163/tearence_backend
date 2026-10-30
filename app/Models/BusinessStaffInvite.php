@@ -15,6 +15,8 @@ class BusinessStaffInvite extends Model
         'invited_by_customer_id',
         'email',
         'role',
+        'job_title',
+        'team',
         'token',
         'status',
         'expires_at',

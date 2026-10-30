@@ -19,6 +19,8 @@ class StaffManagement extends Model
         'entity_id',
         'permissions',
         'role',
+        'job_title',
+        'team',
         'can_post_ads',
         'can_edit_ads',
         'can_delete_ads',

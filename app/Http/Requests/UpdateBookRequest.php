@@ -49,12 +49,12 @@ class UpdateBookRequest extends FormRequest
             'purchase_links.*.platform' => 'required_with:purchase_links|string|max:100',
             'purchase_links.*.url' => 'required_with:purchase_links|url|max:500',
             'trailer_video_url' => 'nullable|url|max:500',
-            'cover_image' => 'nullable|image|mimes:jpeg,png,jpg,gif|max:2048',
+            'cover_image' => 'nullable|image|mimes:jpeg,png,jpg,gif,webp|max:5120',
             'additional_images' => 'nullable|array|max:10',
-            'additional_images.*' => 'image|mimes:jpeg,png,jpg,gif|max:2048',
+            'additional_images.*' => 'image|mimes:jpeg,png,jpg,gif,webp|max:5120',
             'sample_files' => 'nullable|array|max:5',
             'sample_files.*' => 'file|mimes:pdf,mp3,m4a,wav|max:10240', // 10MB max
-            'digital_file' => 'nullable|file|mimes:pdf,epub,zip,mp3,m4a|max:51200',
+            'digital_file' => 'nullable|file|mimes:pdf,epub,zip,mp3,m4a,doc,docx,mobi|max:102400',
         ];
     }
 

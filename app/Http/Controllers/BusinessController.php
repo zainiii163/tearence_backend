@@ -1115,6 +1115,9 @@ class BusinessController extends APIController
                 'email' => $person->email ?? null,
                 'name' => trim(($person->first_name ?? '').' '.($person->last_name ?? '')),
                 'role' => $row->role === 'admin' ? 'manager' : $row->role,
+                'job_title' => $row->job_title,
+                'job_title_label' => \App\Support\BusinessTeamRoles::label($row->job_title),
+                'team' => $row->team,
                 'status' => $row->is_active ? 'active' : 'revoked',
             ];
         })->values();
@@ -1145,6 +1148,7 @@ class BusinessController extends APIController
         return $this->successResponse([
             'members' => $members->concat($pendingInvites)->values(),
             'available_roles' => ['admin', 'manager', 'editor', 'viewer'],
+            'team_catalog' => \App\Support\BusinessTeamRoles::catalog(),
             'can_manage' => $isOwner,
             'current_role' => $isOwner ? 'owner' : 'member',
             'pending_invites' => $pendingInvites,
@@ -1171,13 +1175,21 @@ class BusinessController extends APIController
         $validator = Validator::make($request->all(), [
             'email' => 'required|email',
             'role' => 'nullable|in:admin,manager,editor,viewer',
+            'job_title' => 'nullable|string|max:60',
         ]);
         if ($validator->fails()) {
             return $this->errorResponse($validator->errors()->first(), Response::HTTP_BAD_REQUEST);
         }
 
+        $jobTitle = $request->input('job_title');
+        if ($jobTitle && ! \App\Support\BusinessTeamRoles::isValid($jobTitle)) {
+            return $this->errorResponse('Choose a job title from the list.', Response::HTTP_BAD_REQUEST);
+        }
+
         $email = strtolower(trim($request->email));
-        $roleInput = $request->input('role', 'editor');
+        // Access level: the one chosen, else the job title's default, else editor
+        $roleInput = $request->input('role')
+            ?: ($jobTitle ? \App\Support\BusinessTeamRoles::defaultAccess($jobTitle) : 'editor');
         $staffRole = in_array($roleInput, ['manager', 'admin'], true) ? 'admin' : $roleInput;
         if (!in_array($staffRole, ['admin', 'editor', 'viewer'], true)) {
             $staffRole = 'editor';
@@ -1185,8 +1197,11 @@ class BusinessController extends APIController
 
         $staffCustomer = Customer::where('email', $email)->first();
         if (!$staffCustomer) {
-            // Pending email invite for unregistered staff (Clive: invite members to manage page)
-            return $this->createPendingStaffInvite($business, $user, $email, $roleInput ?: 'editor');
+            // Clive, Oct 2026: team members must already have a WWA account
+            return $this->errorResponse(
+                'No Worldwide Adverts account uses '.$email.'. Ask them to sign up first, then invite them.',
+                Response::HTTP_NOT_FOUND
+            );
         }
         if ((int) $staffCustomer->customer_id === (int) $user->customer_id) {
             return $this->errorResponse('Cannot add yourself as a team member', Response::HTTP_BAD_REQUEST);
@@ -1207,6 +1222,8 @@ class BusinessController extends APIController
             'entity_type' => 'business',
             'entity_id' => $id,
             'role' => $staffRole,
+            'job_title' => $jobTitle ?: null,
+            'team' => \App\Support\BusinessTeamRoles::teamOf($jobTitle),
             'can_post_ads' => in_array($staffRole, ['admin', 'editor'], true),
             'can_edit_ads' => in_array($staffRole, ['admin', 'editor'], true),
             'can_delete_ads' => $staffRole === 'admin',
@@ -1396,6 +1413,15 @@ class BusinessController extends APIController
             ->first();
         if (!$staff) {
             return $this->errorResponse('Member not found', Response::HTTP_NOT_FOUND);
+        }
+
+        if ($request->has('job_title')) {
+            $title = $request->input('job_title');
+            if ($title && ! \App\Support\BusinessTeamRoles::isValid($title)) {
+                return $this->errorResponse('Choose a job title from the list.', Response::HTTP_BAD_REQUEST);
+            }
+            $staff->job_title = $title ?: null;
+            $staff->team = \App\Support\BusinessTeamRoles::teamOf($title);
         }
 
         $role = $request->input('role', $staff->role);
