@@ -25,7 +25,7 @@ class UpdateBookRequest extends FormRequest
         return [
             'title' => 'nullable|string|max:255',
             'subtitle' => 'nullable|string|max:500',
-            'description' => 'nullable|string|min:50',
+            'description' => 'nullable|string|min:20',
             'short_description' => 'nullable|string|max:500',
             'price' => 'nullable|numeric|min:0|max:99999.99',
             'is_free' => 'nullable|boolean',
@@ -65,7 +65,7 @@ class UpdateBookRequest extends FormRequest
     {
         return [
             'title.max' => 'The book title may not be greater than 255 characters.',
-            'description.min' => 'The book description must be at least 50 characters.',
+            'description.min' => 'The book description must be at least 20 characters.',
             'book_type.in' => 'Invalid book type selected.',
             'format.in' => 'Invalid format selected.',
             'isbn.regex' => 'The ISBN format is invalid.',

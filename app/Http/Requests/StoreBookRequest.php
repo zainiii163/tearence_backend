@@ -25,7 +25,7 @@ class StoreBookRequest extends FormRequest
         return [
             'title' => 'required|string|max:255',
             'subtitle' => 'nullable|string|max:500',
-            'description' => 'required|string|min:50',
+            'description' => 'required|string|min:20',
             'short_description' => 'nullable|string|max:500',
             'price' => 'nullable|numeric|min:0|max:99999.99',
             'is_free' => 'nullable|boolean',
@@ -69,7 +69,7 @@ class StoreBookRequest extends FormRequest
             'title.required' => 'The book title is required.',
             'title.max' => 'The book title may not be greater than 255 characters.',
             'description.required' => 'The book description is required.',
-            'description.min' => 'The book description must be at least 50 characters.',
+            'description.min' => 'The book description must be at least 20 characters.',
             'book_type.required' => 'Please select a book type.',
             'book_type.in' => 'Invalid book type selected.',
             'genre.required' => 'The genre is required.',
