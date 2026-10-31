@@ -55,6 +55,8 @@ class VisaScholarshipController extends Controller
             'can_submit' => CustomerBusiness::where('customer_id', $this->customer()->customer_id)->where('status', 'active')->exists(),
             'countries' => VisaScholarship::approved()->whereNotNull('country')
                 ->distinct()->orderBy('country')->pluck('country'),
+            'country_counts' => VisaScholarship::approved()->whereNotNull('country')->where('country', '!=', '')
+                ->selectRaw('country, count(*) as total')->groupBy('country')->pluck('total', 'country'),
         ]);
     }
 
@@ -93,7 +95,7 @@ class VisaScholarshipController extends Controller
         $data = $request->validate([
             'kind' => ['required', 'in:'.implode(',', array_keys(VisaScholarship::KINDS))],
             'title' => ['required', 'string', 'max:200'],
-            'country' => ['nullable', 'string', 'max:100'],
+            'country' => ['required', 'string', 'max:100'],
             'provider' => ['nullable', 'string', 'max:150'],
             'description' => ['required', 'string', 'max:10000'],
             'link_url' => ['required', 'url', 'regex:/^https?:\/\//i', 'max:500'],
