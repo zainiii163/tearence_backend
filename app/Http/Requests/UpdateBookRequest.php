@@ -30,7 +30,7 @@ class UpdateBookRequest extends FormRequest
             'price' => 'nullable|numeric|min:0|max:99999.99',
             'is_free' => 'nullable|boolean',
             'content_kind' => ['nullable', 'string', Rule::in(['book', 'course', 'guide', 'manual', 'advert'])],
-            'currency' => 'nullable|string|size:3|in:USD,GBP,EUR,JPY,CAD,AUD',
+            'currency' => 'nullable|string|size:3|alpha',
             'book_type' => ['nullable', 'string', Rule::in(['fiction', 'non-fiction', 'children', 'poetry', 'academic', 'self-help', 'business', 'other'])],
             'genre' => 'nullable|string|max:100',
             'author_name' => 'nullable|string|max:255',

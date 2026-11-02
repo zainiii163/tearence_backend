@@ -9,6 +9,16 @@ use Illuminate\Http\Request;
 
 class HelpMessageController extends Controller
 {
+    public function index()
+    {
+        $customer = auth('api')->user();
+        abort_unless($customer instanceof Customer, 401);
+
+        return response()->json(['data' => HelpMessage::where('customer_id', $customer->customer_id)
+            ->latest()->limit(30)
+            ->get(['id', 'type', 'subject', 'message', 'status', 'admin_reply', 'replied_at', 'created_at'])]);
+    }
+
     public function store(Request $request)
     {
         $customer = auth('api')->user();

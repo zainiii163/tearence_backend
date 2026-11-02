@@ -775,7 +775,7 @@ class FundingProjectController extends Controller
                 'category' => 'sometimes|in:technology,creative_arts,community_social_impact,health_wellness,education,real_estate,environment,startups_business,other',
                 'project_type' => 'sometimes|in:personal,startup,community,creative',
                 'funding_goal' => 'sometimes|numeric|min:1',
-                'currency' => 'sometimes|in:USD,GBP,EUR,AUD,CAD,INR',
+                'currency' => 'sometimes|string|size:3|alpha',
                 'minimum_contribution' => 'sometimes|numeric|min:1',
                 'funding_model' => 'sometimes|in:donation,reward,equity,loan,hybrid',
                 'equity_offered_percent' => 'nullable|numeric|min:0.01|max:100',

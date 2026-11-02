@@ -51,7 +51,7 @@ class StoreServiceRequest extends FormRequest
             'requirements' => 'nullable|string|max:1000',
             'service_type' => 'nullable|in:freelance,local,business',
             'starting_price' => 'required|numeric|min:0|max:999999.99',
-            'currency' => 'required|string|size:3|in:USD,GBP,EUR,JPY,AUD,CAD',
+            'currency' => 'required|string|size:3|alpha',
             'delivery_time' => 'nullable|integer|min:1|max:365',
             'availability' => 'nullable|array',
             'availability.monday' => 'boolean',
