@@ -313,6 +313,13 @@ class BusinessController extends APIController
             // Auto-create a Social Hub page for the business (Vehicles Hub social page)
             $this->ensureBusinessSocialPage($query, $user);
 
+            // Upgrading to a business starts the 3-month verification clock.
+            if (\Illuminate\Support\Facades\Schema::hasColumn('customer', 'business_kyc_deadline_at')) {
+                \App\Models\Customer::where('customer_id', $customer_id)
+                    ->whereNull('business_kyc_deadline_at')
+                    ->update(['business_kyc_deadline_at' => now()->addMonths(3)]);
+            }
+
             DB::commit();
             return $this->successResponse($query, '', Response::HTTP_CREATED);
         } catch (\Exception $e) {

@@ -30,6 +30,10 @@ class EnsureVerifiedToPost
             ], 401);
         }
 
+        if (\App\Services\PostingGuard::isRestricted($user)) {
+            return \App\Services\PostingGuard::restrictedResponse();
+        }
+
         // Email verification required before posting (configurable)
         if (config('verification.email_required', env('EMAIL_VERIFICATION_REQUIRED', true))) {
             $emailVerified = $this->isEmailVerified($user);
@@ -42,6 +46,13 @@ class EnsureVerifiedToPost
                     'code' => 'EMAIL_NOT_VERIFIED',
                 ], 403);
             }
+        }
+
+        if ($blocked = \App\Services\PostingGuard::screen($request, $user)) {
+            return $blocked;
+        }
+        if ($limited = \App\Services\PostingGuard::checkDailyLimit($request, $user)) {
+            return $limited;
         }
 
         // Soft KYC nudge on first post when customer KYC columns exist.

@@ -561,7 +561,7 @@ class CustomerController extends APIController
             if (Schema::hasColumn('customer', 'status') && $request->filled('status')) {
                 $customer->status = strtolower((string) $request->input('status'));
             }
-            if (Schema::hasColumn('customer', 'user_type') && $request->filled('user_type')) {
+            if ($this->isAdminRequest() && Schema::hasColumn('customer', 'user_type') && $request->filled('user_type')) {
                 $customer->user_type = strtolower((string) $request->input('user_type'));
             }
 

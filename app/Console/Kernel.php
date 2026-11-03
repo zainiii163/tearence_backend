@@ -36,6 +36,13 @@ class Kernel extends ConsoleKernel
                 ->withoutOverlapping()
                 ->runInBackground();
 
+        // Businesses must verify within 3 months, otherwise they become ordinary users
+        $schedule->command('business-kyc:enforce')
+                ->daily()
+                ->at('07:00')
+                ->withoutOverlapping()
+                ->runInBackground();
+
         // Send job alerts - runs daily at 9 AM
         $schedule->command('jobs:send-alerts')
                 ->daily()

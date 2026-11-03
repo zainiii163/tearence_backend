@@ -127,10 +127,32 @@ class CustomerResource extends Resource
                     ->sortable(),
             ])
             ->filters([
-                //
+                Tables\Filters\TernaryFilter::make('is_restricted')->label('Restricted'),
             ])
             ->actions([
                 Tables\Actions\EditAction::make(),
+                Tables\Actions\Action::make('restrict')
+                    ->label('Restrict')
+                    ->icon('heroicon-o-no-symbol')
+                    ->color('danger')
+                    ->visible(fn (Customer $r) => ! $r->is_restricted)
+                    ->form([Forms\Components\TextInput::make('reason')->label('Reason (internal)')->required()->maxLength(500)])
+                    ->requiresConfirmation()
+                    ->modalDescription('The member cannot sign in or post anywhere until you unrestrict them.')
+                    ->action(function (Customer $record, array $data) {
+                        $record->update(['is_restricted' => true, 'restricted_reason' => $data['reason']]);
+                        \Filament\Notifications\Notification::make()->title('Member restricted')->success()->send();
+                    }),
+                Tables\Actions\Action::make('unrestrict')
+                    ->label('Unrestrict')
+                    ->icon('heroicon-o-lock-open')
+                    ->color('success')
+                    ->visible(fn (Customer $r) => (bool) $r->is_restricted)
+                    ->requiresConfirmation()
+                    ->action(function (Customer $record) {
+                        $record->update(['is_restricted' => false, 'restricted_reason' => null]);
+                        \Filament\Notifications\Notification::make()->title('Restriction removed')->success()->send();
+                    }),
             ])
             ->bulkActions([
                 Tables\Actions\BulkActionGroup::make([

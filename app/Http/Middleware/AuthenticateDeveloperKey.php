@@ -29,6 +29,14 @@ class AuthenticateDeveloperKey
             ], 401);
         }
 
+        if (! empty($customer->is_restricted)) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Your account has been restricted. Please contact support.',
+                'code' => 'ACCOUNT_RESTRICTED',
+            ], 403);
+        }
+
         Auth::shouldUse('api');
         auth('api')->setUser($customer);
 

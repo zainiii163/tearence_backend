@@ -70,6 +70,9 @@ class Customer extends Authenticatable implements JWTSubject
         'kyc_verified_at' => 'datetime',
         'crypto_wallet_verified_at' => 'datetime',
         'deletion_requested_at' => 'datetime',
+        'business_kyc_deadline_at' => 'datetime',
+        'business_kyc_reverted_at' => 'datetime',
+        'is_restricted' => 'boolean',
     ];
 
     /** A deletion request is awaiting admin approval. */

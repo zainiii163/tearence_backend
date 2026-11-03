@@ -364,3 +364,17 @@ Route::group(['prefix' => 'buy-sell'], function () {
         Route::get('/{id}/analytics', [BuySellDashboardController::class, 'analytics'])->name('buysell.analytics');
     });
 });
+
+// Admin-only view of member ID / business documents (stored privately, never public)
+Route::get('/admin/kyc-documents/{customer}/{field}', function ($customer, $field) {
+    $member = \App\Models\Customer::findOrFail($customer);
+    $docs = (array) $member->kyc_documents;
+    abort_unless(isset($docs[$field]) && is_string($docs[$field]) && $field !== 'verification_type', 404);
+    $path = $docs[$field];
+    foreach (['local', 'public'] as $disk) {
+        if (\Illuminate\Support\Facades\Storage::disk($disk)->exists($path)) {
+            return \Illuminate\Support\Facades\Storage::disk($disk)->response($path);
+        }
+    }
+    abort(404);
+})->middleware(['web', 'auth:admin-web'])->name('admin.kyc-document');

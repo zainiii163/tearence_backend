@@ -168,6 +168,17 @@ class AuthController extends APIController
         }
 
         $authed = auth('api')->user();
+        if ($authed && ! empty($authed->is_restricted)) {
+            auth('api')->logout();
+            app(LoginAuditService::class)->recordCustomerFailure((string) $email, 'account_restricted', 'api');
+
+            return response()->json([
+                'status' => 'Error',
+                'code' => 'ACCOUNT_RESTRICTED',
+                'message' => 'Your account has been restricted. Please contact support.',
+                'data' => null,
+            ], Response::HTTP_FORBIDDEN);
+        }
         if ($authed && $authed->two_factor_confirmed_at) {
             auth('api')->logout();
             $pending = \App\Http\Controllers\Api\TwoFactorController::createPendingLogin($authed);
@@ -592,6 +603,11 @@ class AuthController extends APIController
             // Get the authenticated user with the new token
             JWTAuth::setToken($newToken);
             $user = JWTAuth::toUser($newToken);
+            if ($user && ! empty($user->is_restricted)) {
+                JWTAuth::invalidate($newToken);
+
+                return $this->errorResponse('Your account has been restricted.', Response::HTTP_FORBIDDEN);
+            }
             
             $response = [
                 'access_token' => $newToken,
@@ -917,6 +933,10 @@ class AuthController extends APIController
 
             if (Schema::hasColumn('customer', 'user_type')) {
                 $customer->user_type = $isBusiness ? 'business' : 'basic';
+            }
+            if ($isBusiness && Schema::hasColumn('customer', 'business_kyc_deadline_at')) {
+                // Business accounts must verify within 3 months of registering.
+                $customer->business_kyc_deadline_at = now()->addMonths(3);
             }
             if ($phone && Schema::hasColumn('customer', 'phone')) {
                 $customer->phone = $phone;

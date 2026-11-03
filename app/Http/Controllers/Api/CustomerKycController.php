@@ -45,6 +45,14 @@ class CustomerKycController extends Controller
                 'kyc_status' => $status,
                 'verified_at' => $user->kyc_verified_at ?? null,
                 'rejection_reason' => $user->kyc_rejection_reason ?? null,
+                'is_business' => $this->isBusinessAccount($user),
+                'business_deadline_at' => $user->business_kyc_deadline_at ?? null,
+                'business_days_left' => $user->business_kyc_deadline_at
+                    ? max(0, (int) now()->diffInDays($user->business_kyc_deadline_at, false))
+                    : null,
+                'business_reverted' => ! empty($user->business_kyc_reverted_at),
+                'documents_uploaded' => collect(is_array($user->kyc_documents) ? $user->kyc_documents : [])
+                    ->except('verification_type')->keys()->values(),
                 'post_count' => (int) ($user->posts_count ?? 0),
                 'kyc_required' => ((int) ($user->posts_count ?? 0)) >= 1
                     && ! in_array($status, ['verified', 'disabled'], true),
@@ -68,6 +76,7 @@ class CustomerKycController extends Controller
             'passport' => 'nullable|file|mimes:jpg,jpeg,png,pdf|max:5120',
             'proof_of_address' => 'nullable|file|mimes:jpg,jpeg,png,pdf|max:5120',
             'selfie' => 'nullable|file|mimes:jpg,jpeg,png|max:5120',
+            'business_registration' => 'nullable|file|mimes:jpg,jpeg,png,pdf|max:5120',
         ]);
 
         /** @var Customer $user */
@@ -75,14 +84,24 @@ class CustomerKycController extends Controller
         $docs = is_array($user->kyc_documents) ? $user->kyc_documents : [];
         $docs['verification_type'] = $validated['verification_type'] ?? ($docs['verification_type'] ?? null);
 
-        foreach (['id_front', 'id_back', 'passport', 'proof_of_address', 'selfie'] as $field) {
+        foreach (['id_front', 'id_back', 'passport', 'proof_of_address', 'selfie', 'business_registration'] as $field) {
             if ($request->hasFile($field)) {
                 $path = $request->file($field)->storeAs(
                     'kyc_documents/'.$user->customer_id,
                     Str::uuid().'.'.$request->file($field)->getClientOriginalExtension(),
-                    'public'
+                    'local' // private: ID and registration documents are never publicly readable
                 );
                 $docs[$field] = $path;
+            }
+        }
+
+        if ($this->isBusinessAccount($user)) {
+            $hasId = ! empty($docs['id_front']) || ! empty($docs['passport']);
+            if (! $hasId || empty($docs['business_registration'])) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Business verification needs the owner ID (or passport) and the business registration document.',
+                ], 422);
             }
         }
 
@@ -99,5 +118,11 @@ class CustomerKycController extends Controller
                 'verification_type' => $docs['verification_type'] ?? null,
             ],
         ]);
+    }
+
+    private function isBusinessAccount(Customer $user): bool
+    {
+        return ($user->user_type ?? 'basic') === 'business'
+            || ! empty($user->business_kyc_deadline_at);
     }
 }

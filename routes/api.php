@@ -1249,7 +1249,7 @@ Route::group([
 
 
     // chat
-    Route::group(['prefix' => 'chat', 'middleware' => 'jwt.auth'], function () {
+    Route::group(['prefix' => 'chat', 'middleware' => ['jwt.auth', 'trusted.poster', 'throttle:60,1']], function () {
         Route::get('/conversations', [ChatController::class, 'getConversations']);
         Route::post('/conversations', [ChatController::class, 'startConversation']);
         Route::get('/conversations/{id}/messages', [ChatController::class, 'getMessages']);
@@ -1663,18 +1663,18 @@ Route::group([
         Route::get('/hubs', [ApiAffiliateController::class, 'hubs']);
 
         // Authenticated routes
-        Route::group(['middleware' => 'jwt.auth'], function () {
+        Route::group(['middleware' => ['jwt.auth', 'trusted.poster']], function () {
             // File upload
             Route::post('/upload-image', [ApiAffiliateController::class, 'uploadImage']);
             
             // Business offer management
-            Route::post('/business-offers', [ApiAffiliateController::class, 'createBusinessOffer']);
+            Route::post('/business-offers', [ApiAffiliateController::class, 'createBusinessOffer'])->middleware('verified.to.post');
             Route::post('/business-offers/{id}/complete-payment', [ApiAffiliateController::class, 'completeCookiePayment']);
             Route::put('/business-offers/{id}', [ApiAffiliateController::class, 'updateBusinessOffer']);
             Route::delete('/business-offers/{id}', [ApiAffiliateController::class, 'deleteBusinessOffer']);
             
             // User post management
-            Route::post('/user-posts', [ApiAffiliateController::class, 'createUserPost']);
+            Route::post('/user-posts', [ApiAffiliateController::class, 'createUserPost'])->middleware('verified.to.post');
             Route::put('/user-posts/{id}', [ApiAffiliateController::class, 'updateUserPost']);
             Route::delete('/user-posts/{id}', [ApiAffiliateController::class, 'deleteUserPost']);
             
@@ -3327,7 +3327,7 @@ Route::group([
 
     // Funding Pledges System
 
-    Route::group(['prefix' => 'funding-pledges', 'middleware' => 'jwt.auth'], function () {
+    Route::group(['prefix' => 'funding-pledges', 'middleware' => ['jwt.auth', 'trusted.poster']], function () {
 
         Route::get('/my/pledges', [FundingPledgeController::class, 'myPledges']);
 
@@ -3674,7 +3674,7 @@ Route::group([
     });
 
     // Generic advert reports (any category / detail page)
-    Route::post('/reports/submit', [AdvertReportController::class, 'submit']);
+    Route::post('/reports/submit', [AdvertReportController::class, 'submit'])->middleware('throttle:10,1');
 
     // Jobs & Vacancies System - Comprehensive API
     Route::group(['prefix' => 'jobs'], function () {
