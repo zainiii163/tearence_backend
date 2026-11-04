@@ -6,9 +6,14 @@ use Illuminate\Database\Eloquent\Model;
 
 class HelpMessage extends Model
 {
-    protected $fillable = ['customer_id', 'type', 'subject', 'message', 'status', 'admin_reply', 'replied_at'];
+    protected $fillable = ['customer_id', 'type', 'subject', 'message', 'status', 'admin_reply', 'replied_at', 'category', 'priority'];
 
     protected $casts = ['replied_at' => 'datetime'];
+
+    public function replies()
+    {
+        return $this->hasMany(HelpMessageReply::class)->orderBy('id');
+    }
 
     public function customer()
     {

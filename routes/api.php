@@ -1162,6 +1162,7 @@ Route::group([
 
     Route::get('/help/messages', [\App\Http\Controllers\Api\HelpMessageController::class, 'index'])->middleware('jwt.auth');
     Route::post('/help/messages', [\App\Http\Controllers\Api\HelpMessageController::class, 'store'])->middleware(['jwt.auth', 'throttle:5,1']);
+    Route::post('/help/messages/{id}/reply', [\App\Http\Controllers\Api\HelpMessageController::class, 'reply'])->middleware(['jwt.auth', 'throttle:10,1']);
 
     // Visas & Scholarships: members only; members' posts wait for admin approval
     Route::group(['prefix' => 'visas-scholarships', 'middleware' => 'jwt.auth'], function () {
