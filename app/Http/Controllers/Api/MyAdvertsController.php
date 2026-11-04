@@ -101,10 +101,13 @@ class MyAdvertsController extends Controller
 
     public function updateStatus(Request $request, string $type, string $id): JsonResponse
     {
-        $data = $request->validate(['action' => ['required', Rule::in(['pause', 'activate'])]]);
+        $data = $request->validate(['action' => ['required', Rule::in(['pause', 'activate', 'renew'])]]);
 
-        $result = $this->inventory->forCustomer($this->customer())
-            ->setPaused($type, $id, $data['action'] === 'pause');
+        $customer = $this->customer();
+        $scoped = $this->inventory->forCustomer($customer);
+        $result = $data['action'] === 'renew'
+            ? $scoped->renew($customer, $type, $id)
+            : $scoped->setPaused($type, $id, $data['action'] === 'pause');
 
         return response()->json(['success' => $result['ok'], 'message' => $result['message']], $result['ok'] ? 200 : 422);
     }

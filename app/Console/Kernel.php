@@ -23,6 +23,13 @@ class Kernel extends ConsoleKernel
                 ->withoutOverlapping()
                 ->runInBackground();
 
+        // Free adverts 1 week, subscribers 30 days / until sold (members can renew)
+        $schedule->command('ads:expire-by-plan')
+                ->daily()
+                ->at('00:30')
+                ->withoutOverlapping()
+                ->runInBackground();
+
         // Hard-delete only very old inactive ads (90+ days) — after disable window
         $schedule->command('ads:delete-old 90')
                 ->daily()

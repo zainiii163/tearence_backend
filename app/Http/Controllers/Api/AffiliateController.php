@@ -571,7 +571,7 @@ class AffiliateController extends Controller
         $cookieDays = (int) (
             $cookiePackage->duration_days
             ?? $request->input('cookie_duration')
-            ?? 30
+            ?? 90
         );
         // Listing live window matches the purchased cookie package (promo offer)
         $listingDays = $cookieDays;
@@ -738,7 +738,7 @@ class AffiliateController extends Controller
                 'status' => 'approved',
                 'is_active' => true,
                 'payment_status' => 'paid',
-                'expires_at' => now()->addDays(\App\Services\PromoPricingService::DEFAULT_FREE_DURATION_DAYS),
+                'expires_at' => now()->addDays(90), // standard affiliate cookie window
                 'affiliate_category_id' => $categoryId,
                 'title' => $title,
                 'description' => $description,

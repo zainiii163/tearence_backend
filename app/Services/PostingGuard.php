@@ -68,6 +68,12 @@ class PostingGuard
             return null;
         }
 
+        return self::consumeQuota($user);
+    }
+
+    /** Counts one post against the member's allowance; returns an error response when it is used up. */
+    public static function consumeQuota($user): ?JsonResponse
+    {
         $plan = null;
         try {
             $plan = app(SubscriptionMembershipService::class)->activeFor((int) $user->customer_id)?->plan;

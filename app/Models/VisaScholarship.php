@@ -57,6 +57,8 @@ class VisaScholarship extends Model
 
     public function scopeApproved($query)
     {
-        return $query->where('status', self::STATUS_APPROVED);
+        // Stays up while valid: hidden once its deadline has passed
+        return $query->where('status', self::STATUS_APPROVED)
+            ->where(fn ($q) => $q->whereNull('deadline')->orWhere('deadline', '>=', now()->toDateString()));
     }
 }

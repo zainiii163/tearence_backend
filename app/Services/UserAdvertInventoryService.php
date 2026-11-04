@@ -45,6 +45,17 @@ class UserAdvertInventoryService
             'view' => '/jobs/{id}', 'tab' => 'jobs',
             'pause' => ['column' => 'is_active'],
         ],
+        'job-seekers' => [
+            'label' => 'Job search profile', 'table' => 'job_seekers', 'pk' => 'id',
+            'owner' => 'users', 'owner_column' => 'user_id',
+            'title' => ['title', 'headline', 'full_name', 'name'], 'image' => [],
+            'active_flag' => ['is_active'],
+            'expires' => [],
+            'promotions' => ['featured_until' => 'Featured', 'sponsored_until' => 'Sponsored', 'promoted_until' => 'Promoted'],
+            'stats' => ['views' => ['views_count', 'views']],
+            'view' => null, 'tab' => 'jobseeker',
+            'pause' => ['column' => 'is_active'],
+        ],
         'properties' => [
             'label' => 'Property', 'table' => 'properties', 'pk' => 'id',
             'owner' => 'customer', 'owner_column' => 'user_id',
@@ -308,6 +319,50 @@ class UserAdvertInventoryService
         return ['ok' => true, 'message' => $pause ? 'Advert paused' : 'Advert is live again'];
     }
 
+    /**
+     * Resubmit one of the customer's own expired adverts. It counts as a post against their allowance.
+     *
+     * @return array{ok: bool, message: string}
+     */
+    public function renew(Customer $customer, string $type, string $id): array
+    {
+        $source = self::SOURCES[$type] ?? null;
+        $rule = AdvertExpiryService::rule($type);
+        if (! $source || ! $rule || ! Schema::hasTable($source['table']) || ! Schema::hasColumn($source['table'], 'expired_at')) {
+            return ['ok' => false, 'message' => 'This advert type cannot be renewed.'];
+        }
+
+        $row = $this->ownedQuery($type, $source)?->where($source['pk'], $id)->first();
+        if (! $row) {
+            return ['ok' => false, 'message' => 'Advert not found.'];
+        }
+        $row = (array) $row;
+        if (empty($row['expired_at'])) {
+            return ['ok' => false, 'message' => 'Only expired adverts can be renewed.'];
+        }
+        if (in_array($row[$rule['sold_column'] ?? ''] ?? null, ['sold', 'let'], true) || isset($this->soldKeys()["{$type}:{$id}"])) {
+            return ['ok' => false, 'message' => 'This advert is marked as sold, so it cannot be renewed.'];
+        }
+
+        if ($blocked = PostingGuard::consumeQuota($customer)) {
+            return ['ok' => false, 'message' => $blocked->getData(true)['message'] ?? 'Posting limit reached.'];
+        }
+
+        $subscribed = app(SubscriptionMembershipService::class)->activeFor((int) $customer->customer_id) !== null;
+        $days = app(AdvertExpiryService::class)->daysFor($rule, $subscribed);
+
+        $update = $rule['on'] + ['expired_at' => null, 'renewed_at' => now()];
+        if (! empty($rule['extend']) && Schema::hasColumn($source['table'], $rule['extend'])) {
+            $update[$rule['extend']] = $days ? now()->addDays($days) : null;
+        }
+        if (in_array('updated_at', $this->columns($source['table']), true)) {
+            $update['updated_at'] = now();
+        }
+        DB::table($source['table'])->where($source['pk'], $id)->update($update);
+
+        return ['ok' => true, 'message' => $days ? "Advert renewed for {$days} days." : 'Advert renewed until it is sold.'];
+    }
+
     // ------------------------------------------------------------------
 
     private function fromSource(string $type, array $source): Collection
@@ -364,7 +419,7 @@ class UserAdvertInventoryService
             $state = 'rejected';
         } elseif ($status === 'sold' || ($row['sale_status'] ?? null) === 'sold' || isset($this->soldKeys()["{$type}:{$id}"])) {
             $state = 'sold';
-        } elseif ($expiresAt && $expiresAt->lt($now) || $status === 'expired') {
+        } elseif (($expiresAt && $expiresAt->lt($now)) || $status === 'expired' || ! empty($row['expired_at'])) {
             $state = 'expired';
         } elseif (in_array($status, self::PENDING_STATUSES, true) || in_array($payment, ['pending', 'unpaid', 'failed'], true)) {
             $state = 'pending';
@@ -425,6 +480,7 @@ class UserAdvertInventoryService
             'view_path' => $viewPath,
             'manage_path' => '/dashboard?tab='.$source['tab'].'&sub=table',
             'can_pause' => $canPause,
+            'can_renew' => $state === 'expired' && ! empty($row['expired_at']) && AdvertExpiryService::rule($type) !== null,
             'can_mark_sold' => in_array($type, self::SELLABLE_TYPES, true) && in_array($state, ['active', 'paused', 'expired'], true),
         ];
     }
