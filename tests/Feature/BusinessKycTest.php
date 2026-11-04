@@ -126,12 +126,12 @@ class BusinessKycTest extends TestCase
         $this->assertNotContains($res->json('code'), ['VERIFICATION_REQUIRED', 'CONTENT_BLOCKED']);
     }
 
-    public function test_unverified_member_hits_daily_post_limit(): void
+    public function test_unverified_member_hits_weekly_post_limit(): void
     {
         $user = $this->customer();
-        Cache::forget('post_count:'.$user->customer_id.':'.now()->format('Ymd'));
+        Cache::forget('post_count_week:'.$user->customer_id.':'.now()->format('oW'));
 
-        for ($i = 0; $i < 3; $i++) {
+        for ($i = 0; $i < 1; $i++) {
             $this->postJson('/api/v1/services', ['title' => 'x'], $this->auth($user));
         }
 

@@ -9,11 +9,11 @@ use Illuminate\Support\Facades\Log;
 
 /**
  * One place for the anti-scam checks used by the posting middleware:
- * restricted members, a daily limit for members without verified ID, and a text screen.
+ * restricted members, a weekly limit for members without verified ID, and a text screen.
  */
 class PostingGuard
 {
-    public const DAILY_LIMIT_UNVERIFIED = 3;
+    public const WEEKLY_LIMIT_UNVERIFIED = 1;
 
     /** Text fields that describe an advert. Contact links/numbers are checked here for unverified members. */
     private const DESCRIPTIVE_FIELDS = ['title', 'name', 'description', 'overview', 'content', 'tagline', 'summary', 'details', 'body'];
@@ -57,21 +57,21 @@ class PostingGuard
         ], 403);
     }
 
-    /** Returns an error response when a member without verified ID has used up today's posts. */
-    public static function checkDailyLimit(Request $request, $user): ?JsonResponse
+    /** Returns an error response when a member without verified ID has used up this week's post. */
+    public static function checkWeeklyLimit(Request $request, $user): ?JsonResponse
     {
         if (self::isTrusted($user) || ! $request->isMethod('POST') || preg_match('~upload|comments~', $request->path())) {
             return null;
         }
 
-        $key = 'post_count:'.$user->customer_id.':'.now()->format('Ymd');
-        Cache::add($key, 0, now()->endOfDay());
+        $key = 'post_count_week:'.$user->customer_id.':'.now()->format('oW');
+        Cache::add($key, 0, now()->endOfWeek());
         $count = Cache::increment($key);
 
-        if ($count > self::DAILY_LIMIT_UNVERIFIED) {
+        if ($count > self::WEEKLY_LIMIT_UNVERIFIED) {
             return response()->json([
                 'success' => false,
-                'message' => 'You have reached today\'s posting limit. Verify your ID at worldwideadverts.info/kyc-verification to post more.',
+                'message' => 'Unverified members can post once a week. Verify your ID at worldwideadverts.info/kyc-verification to post more.',
                 'code' => 'VERIFICATION_REQUIRED',
             ], 429);
         }
