@@ -9,11 +9,12 @@ use Illuminate\Support\Facades\Log;
 
 /**
  * One place for the anti-scam checks used by the posting middleware:
- * restricted members, a weekly limit for members without verified ID, and a text screen.
+ * restricted members, post limits (weekly for members without a subscription, monthly by plan for subscribers), and a text screen.
  */
 class PostingGuard
 {
     public const WEEKLY_LIMIT_UNVERIFIED = 1;
+    public const WEEKLY_LIMIT_UNSUBSCRIBED = 2;
 
     /** Text fields that describe an advert. Contact links/numbers are checked here for unverified members. */
     private const DESCRIPTIVE_FIELDS = ['title', 'name', 'description', 'overview', 'content', 'tagline', 'summary', 'details', 'body'];
@@ -57,23 +58,43 @@ class PostingGuard
         ], 403);
     }
 
-    /** Returns an error response when a member without verified ID has used up this week's post. */
-    public static function checkWeeklyLimit(Request $request, $user): ?JsonResponse
+    /**
+     * Posting allowance: subscribers get their plan's monthly limit (Basic 4, Standard 6, Premium 8);
+     * members without a subscription get 2 a week, or 1 a week until their ID is verified.
+     */
+    public static function checkPostingLimit(Request $request, $user): ?JsonResponse
     {
-        if (self::isTrusted($user) || ! $request->isMethod('POST') || preg_match('~upload|comments~', $request->path())) {
+        if ((method_exists($user, 'isAdmin') && $user->isAdmin()) || ! $request->isMethod('POST') || preg_match('~upload|comments~', $request->path())) {
             return null;
         }
 
-        $key = 'post_count_week:'.$user->customer_id.':'.now()->format('oW');
-        Cache::add($key, 0, now()->endOfWeek());
-        $count = Cache::increment($key);
+        $plan = null;
+        try {
+            $plan = app(SubscriptionMembershipService::class)->activeFor((int) $user->customer_id)?->plan;
+        } catch (\Throwable $e) {
+            report($e);
+        }
 
-        if ($count > self::WEEKLY_LIMIT_UNVERIFIED) {
-            return response()->json([
-                'success' => false,
-                'message' => 'Unverified members can post once a week. Verify your ID at worldwideadverts.info/kyc-verification to post more.',
-                'code' => 'VERIFICATION_REQUIRED',
-            ], 429);
+        if ($plan && $plan->monthly_posts !== null) {
+            $limit = (int) $plan->monthly_posts;
+            $key = 'post_count_month:'.$user->customer_id.':'.now()->format('Ym');
+            $expires = now()->endOfMonth();
+            $message = "You have used all {$limit} adverts for this month on your {$plan->name} plan. Upgrade your plan at worldwideadverts.info/dashboard?tab=subscriptions to post more.";
+            $code = 'POST_LIMIT_REACHED';
+        } else {
+            $verified = self::isTrusted($user);
+            $limit = $verified ? self::WEEKLY_LIMIT_UNSUBSCRIBED : self::WEEKLY_LIMIT_UNVERIFIED;
+            $key = 'post_count_week:'.$user->customer_id.':'.now()->format('oW');
+            $expires = now()->endOfWeek();
+            $message = $verified
+                ? "You have reached your limit of {$limit} adverts a week. Subscribe at worldwideadverts.info/dashboard?tab=subscriptions to post up to 8 a month and more."
+                : 'Unverified members can post once a week. Verify your ID at worldwideadverts.info/kyc-verification to post more, or subscribe for a higher allowance.';
+            $code = $verified ? 'POST_LIMIT_REACHED' : 'VERIFICATION_REQUIRED';
+        }
+
+        Cache::add($key, 0, $expires);
+        if (Cache::increment($key) > $limit) {
+            return response()->json(['success' => false, 'message' => $message, 'code' => $code], 429);
         }
 
         return null;

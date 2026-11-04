@@ -28,6 +28,7 @@ class SubscriptionPlan extends Model
         'templates',
         'calculators',
         'business_page_ads',
+        'monthly_posts',
     ];
 
     protected $casts = [
@@ -43,6 +44,7 @@ class SubscriptionPlan extends Model
         'templates' => 'boolean',
         'calculators' => 'boolean',
         'business_page_ads' => 'integer',
+        'monthly_posts' => 'integer',
     ];
 
     public function subscriptions()

@@ -49,6 +49,7 @@ class MembershipPlanResource extends Resource
                 Forms\Components\Toggle::make('calculators'),
                 Forms\Components\Toggle::make('templates'),
                 Forms\Components\Toggle::make('marketing_toolkit')->label('Marketing tools'),
+                Forms\Components\TextInput::make('monthly_posts')->label('Adverts a member may post per month')->numeric()->minValue(0),
                 Forms\Components\TextInput::make('business_page_ads')->label('Adverts shown on business page')->numeric()->default(4)->minValue(0),
             ])->columns(4),
         ]);

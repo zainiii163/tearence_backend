@@ -51,7 +51,7 @@ class EnsureVerifiedToPost
         if ($blocked = \App\Services\PostingGuard::screen($request, $user)) {
             return $blocked;
         }
-        if ($limited = \App\Services\PostingGuard::checkWeeklyLimit($request, $user)) {
+        if ($limited = \App\Services\PostingGuard::checkPostingLimit($request, $user)) {
             return $limited;
         }
 

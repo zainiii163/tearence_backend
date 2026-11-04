@@ -270,6 +270,7 @@ class SubscriptionMembershipService
             'calculators' => (bool) $plan->calculators,
             'marketing_tools' => (bool) $plan->marketing_toolkit,
             'business_page_ads' => (int) $plan->business_page_ads,
+            'monthly_posts' => $plan->monthly_posts !== null ? (int) $plan->monthly_posts : null,
         ];
     }
 }

@@ -138,4 +138,36 @@ class BusinessKycTest extends TestCase
         $this->postJson('/api/v1/services', ['title' => 'x'], $this->auth($user))
             ->assertStatus(429)->assertJson(['code' => 'VERIFICATION_REQUIRED']);
     }
+
+    public function test_verified_unsubscribed_member_gets_two_a_week(): void
+    {
+        $user = $this->customer(['kyc_status' => 'verified']);
+        Cache::forget('post_count_week:'.$user->customer_id.':'.now()->format('oW'));
+
+        for ($i = 0; $i < 2; $i++) {
+            $this->postJson('/api/v1/services', ['title' => 'x'], $this->auth($user));
+        }
+
+        $this->postJson('/api/v1/services', ['title' => 'x'], $this->auth($user))
+            ->assertStatus(429)->assertJson(['code' => 'POST_LIMIT_REACHED']);
+    }
+
+    public function test_subscriber_gets_plan_monthly_limit(): void
+    {
+        $user = $this->customer();
+        $plan = \App\Models\SubscriptionPlan::where('slug', 'basic')->firstOrFail();
+        \App\Models\UserSubscription::create([
+            'user_id' => $user->customer_id, 'plan_id' => $plan->id, 'status' => 'active',
+            'starts_at' => now(), 'expires_at' => now()->addMonth(), 'billing_cycle' => 'monthly', 'amount_paid' => 19.99,
+        ]);
+        Cache::forget('post_count_month:'.$user->customer_id.':'.now()->format('Ym'));
+
+        for ($i = 0; $i < 4; $i++) {
+            $res = $this->postJson('/api/v1/services', ['title' => 'x'], $this->auth($user));
+            $this->assertNotSame(429, $res->status());
+        }
+
+        $this->postJson('/api/v1/services', ['title' => 'x'], $this->auth($user))
+            ->assertStatus(429)->assertJson(['code' => 'POST_LIMIT_REACHED']);
+    }
 }
