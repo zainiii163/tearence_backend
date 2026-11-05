@@ -99,7 +99,7 @@ class VisaScholarshipController extends Controller
             'provider' => ['nullable', 'string', 'max:150'],
             'description' => ['required', 'string', 'max:10000'],
             'link_url' => ['required', 'url', 'regex:/^https?:\/\//i', 'max:500'],
-            'deadline' => ['nullable', 'date'],
+            'deadline' => ['required_if:kind,scholarship', 'nullable', 'date', 'after_or_equal:today'],
             'image' => ['nullable', 'image', 'max:5120'],
         ]);
 

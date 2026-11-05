@@ -24,6 +24,9 @@ class Kernel extends ConsoleKernel
                 ->runInBackground();
 
         // Free adverts 1 week, subscribers 30 days / until sold (members can renew)
+        // Scholarships are removed once their expiration date has passed
+        $schedule->command('scholarships:delete-expired')->daily()->at('00:40')->withoutOverlapping();
+
         $schedule->command('ads:expire-by-plan')
                 ->daily()
                 ->at('00:30')
