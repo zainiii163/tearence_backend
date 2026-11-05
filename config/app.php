@@ -154,6 +154,9 @@ return [
     |
     */
 
+    // Staff accounts that skip posting limits (comma separated emails in POSTING_EXEMPT_EMAILS)
+    'posting_exempt_emails' => array_filter(array_map('trim', explode(',', (string) env('POSTING_EXEMPT_EMAILS', '')))),
+
     'providers' => [
 
         /*

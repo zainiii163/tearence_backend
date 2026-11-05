@@ -139,6 +139,16 @@ class BusinessKycTest extends TestCase
             ->assertStatus(429)->assertJson(['code' => 'VERIFICATION_REQUIRED']);
     }
 
+    public function test_staff_email_skips_posting_limits(): void
+    {
+        $user = $this->customer();
+        config(['app.posting_exempt_emails' => [strtoupper($user->email)]]);
+
+        for ($i = 0; $i < 4; $i++) {
+            $this->postJson('/api/v1/services', ['title' => 'x'], $this->auth($user))->assertStatus(422);
+        }
+    }
+
     public function test_verified_unsubscribed_member_gets_two_a_week(): void
     {
         $user = $this->customer(['kyc_status' => 'verified']);

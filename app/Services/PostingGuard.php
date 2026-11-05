@@ -40,9 +40,20 @@ class PostingGuard
         return (bool) ($user->is_restricted ?? false);
     }
 
-    public static function isTrusted($user): bool
+    /** WWA admins and listed staff accounts (POSTING_EXEMPT_EMAILS) skip every posting limit and check. */
+    public static function isStaff($user): bool
     {
         if (method_exists($user, 'isAdmin') && $user->isAdmin()) {
+            return true;
+        }
+        $email = strtolower((string) ($user->email ?? ''));
+
+        return $email !== '' && in_array($email, array_map('strtolower', (array) config('app.posting_exempt_emails', [])), true);
+    }
+
+    public static function isTrusted($user): bool
+    {
+        if (self::isStaff($user)) {
             return true;
         }
 
@@ -64,7 +75,7 @@ class PostingGuard
      */
     public static function checkPostingLimit(Request $request, $user): ?JsonResponse
     {
-        if ((method_exists($user, 'isAdmin') && $user->isAdmin()) || ! $request->isMethod('POST') || preg_match('~upload|comments~', $request->path())) {
+        if (self::isStaff($user) || ! $request->isMethod('POST') || preg_match('~upload|comments~', $request->path())) {
             return null;
         }
 
@@ -74,6 +85,10 @@ class PostingGuard
     /** Counts one post against the member's allowance; returns an error response when it is used up. */
     public static function consumeQuota($user): ?JsonResponse
     {
+        if (self::isStaff($user)) {
+            return null;
+        }
+
         $plan = null;
         try {
             $plan = app(SubscriptionMembershipService::class)->activeFor((int) $user->customer_id)?->plan;
@@ -112,7 +127,7 @@ class PostingGuard
         if (! in_array($request->method(), ['POST', 'PUT', 'PATCH'], true)) {
             return null;
         }
-        if (method_exists($user, 'isAdmin') && $user->isAdmin()) {
+        if (self::isStaff($user)) {
             return null;
         }
 
