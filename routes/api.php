@@ -754,6 +754,14 @@ Route::group([
 
         Route::delete('/{id}/members/{memberId}', [BusinessController::class, 'removeMember']);
 
+        // Departments: per-area access (none / view / edit) for the owner's team
+        Route::get('/{id}/departments', [\App\Http\Controllers\BusinessDepartmentController::class, 'index']);
+        Route::get('/{id}/departments/{dept}', [\App\Http\Controllers\BusinessDepartmentController::class, 'show']);
+        Route::get('/{id}/departments/{dept}/{area}/records', [\App\Http\Controllers\BusinessDepartmentController::class, 'records']);
+        Route::post('/{id}/departments/{dept}/{area}/records', [\App\Http\Controllers\BusinessDepartmentController::class, 'storeRecord']);
+        Route::put('/{id}/departments/{dept}/{area}/records/{recordId}', [\App\Http\Controllers\BusinessDepartmentController::class, 'updateRecord']);
+        Route::delete('/{id}/departments/{dept}/{area}/records/{recordId}', [\App\Http\Controllers\BusinessDepartmentController::class, 'destroyRecord']);
+
     });
 
     Route::group(['prefix' => 'business'], function () {

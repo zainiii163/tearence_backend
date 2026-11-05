@@ -1122,6 +1122,7 @@ class BusinessController extends APIController
                 'email' => $person->email ?? null,
                 'name' => trim(($person->first_name ?? '').' '.($person->last_name ?? '')),
                 'role' => $row->role === 'admin' ? 'manager' : $row->role,
+                'permissions' => \App\Support\DepartmentAccess::permissionsOf($row),
                 'job_title' => $row->job_title,
                 'job_title_label' => \App\Support\BusinessTeamRoles::label($row->job_title),
                 'team' => $row->team,
@@ -1154,7 +1155,8 @@ class BusinessController extends APIController
 
         return $this->successResponse([
             'members' => $members->concat($pendingInvites)->values(),
-            'available_roles' => ['admin', 'manager', 'editor', 'viewer'],
+            'available_roles' => ['admin', 'manager', 'editor', 'viewer', 'employee'],
+            'department_catalog' => collect(\App\Support\DepartmentAccess::catalog())->map(fn ($d, $k) => ['key' => $k, 'label' => $d['label'], 'areas' => collect($d['areas'])->map(fn ($l, $a) => ['key' => $a, 'label' => $l])->values()])->values(),
             'team_catalog' => \App\Support\BusinessTeamRoles::catalog(),
             'can_manage' => $isOwner,
             'current_role' => $isOwner ? 'owner' : 'member',
@@ -1181,8 +1183,9 @@ class BusinessController extends APIController
 
         $validator = Validator::make($request->all(), [
             'email' => 'required|email',
-            'role' => 'nullable|in:admin,manager,editor,viewer',
+            'role' => 'nullable|in:admin,manager,editor,viewer,employee',
             'job_title' => 'nullable|string|max:60',
+            'permissions' => 'nullable|array',
         ]);
         if ($validator->fails()) {
             return $this->errorResponse($validator->errors()->first(), Response::HTTP_BAD_REQUEST);
@@ -1198,7 +1201,7 @@ class BusinessController extends APIController
         $roleInput = $request->input('role')
             ?: ($jobTitle ? \App\Support\BusinessTeamRoles::defaultAccess($jobTitle) : 'editor');
         $staffRole = in_array($roleInput, ['manager', 'admin'], true) ? 'admin' : $roleInput;
-        if (!in_array($staffRole, ['admin', 'editor', 'viewer'], true)) {
+        if (!in_array($staffRole, ['admin', 'editor', 'viewer', 'employee'], true)) {
             $staffRole = 'editor';
         }
 
@@ -1231,6 +1234,9 @@ class BusinessController extends APIController
             'role' => $staffRole,
             'job_title' => $jobTitle ?: null,
             'team' => \App\Support\BusinessTeamRoles::teamOf($jobTitle),
+            'permissions' => ['departments' => $request->has('permissions')
+                ? \App\Support\DepartmentAccess::sanitize($request->input('permissions'))
+                : \App\Support\DepartmentAccess::defaultsFor($staffRole)],
             'can_post_ads' => in_array($staffRole, ['admin', 'editor'], true),
             'can_edit_ads' => in_array($staffRole, ['admin', 'editor'], true),
             'can_delete_ads' => $staffRole === 'admin',
@@ -1435,8 +1441,15 @@ class BusinessController extends APIController
         if ($role === 'manager' || $role === 'admin') {
             $role = 'admin';
         }
-        if (!in_array($role, ['admin', 'editor', 'viewer'], true)) {
+        if (!in_array($role, ['admin', 'editor', 'viewer', 'employee'], true)) {
             $role = $staff->role;
+        }
+
+        // Changing the access level resets department access to that level's defaults unless it is sent
+        if ($request->has('permissions')) {
+            $staff->permissions = ['departments' => \App\Support\DepartmentAccess::sanitize($request->input('permissions'))];
+        } elseif ($role !== $staff->role) {
+            $staff->permissions = ['departments' => \App\Support\DepartmentAccess::defaultsFor($role)];
         }
 
         $staff->role = $role;
