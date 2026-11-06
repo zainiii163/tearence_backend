@@ -13,9 +13,7 @@ use Illuminate\Support\Facades\Validator;
 
 class VerificationController extends APIController
 {
-    public function __construct(protected VerificationService $verification)
-    {
-    }
+    public function __construct(protected VerificationService $verification) {}
 
     /**
      * Resend email verification OTP for the authenticated user.
@@ -35,7 +33,10 @@ class VerificationController extends APIController
 
         try {
             $result = $this->verification->sendEmailOtp($email);
+
             return $this->successResponse($result, 'Verification code sent to your email.');
+        } catch (\UnexpectedValueException $e) {
+            return $this->errorResponse($e->getMessage(), Response::HTTP_SERVICE_UNAVAILABLE);
         } catch (\RuntimeException $e) {
             return $this->errorResponse($e->getMessage(), Response::HTTP_TOO_MANY_REQUESTS);
         } catch (\Throwable $e) {
@@ -121,7 +122,10 @@ class VerificationController extends APIController
 
         try {
             $result = $this->verification->sendEmailOtp($request->email);
+
             return $this->successResponse($result, 'Verification code sent to your email.');
+        } catch (\UnexpectedValueException $e) {
+            return $this->errorResponse($e->getMessage(), Response::HTTP_SERVICE_UNAVAILABLE);
         } catch (\RuntimeException $e) {
             return $this->errorResponse($e->getMessage(), Response::HTTP_TOO_MANY_REQUESTS);
         } catch (\Throwable $e) {
@@ -142,7 +146,7 @@ class VerificationController extends APIController
 
         $verified = $this->verification->verifyEmailOtp($request->email, $request->code);
 
-        if (!$verified) {
+        if (! $verified) {
             return response()->json([
                 'success' => false,
                 'status' => 'Error',
@@ -232,6 +236,7 @@ class VerificationController extends APIController
 
         try {
             $result = $this->verification->sendPhoneOtp($request->phone, $request->country ?? '');
+
             return $this->successResponse($result, 'Verification code sent to your phone.');
         } catch (\RuntimeException $e) {
             return $this->errorResponse($e->getMessage(), Response::HTTP_TOO_MANY_REQUESTS);
@@ -253,7 +258,7 @@ class VerificationController extends APIController
 
         $verified = $this->verification->verifyPhoneOtp($request->phone, $request->code);
 
-        if (!$verified) {
+        if (! $verified) {
             return response()->json([
                 'success' => false,
                 'status' => 'Error',

@@ -11,8 +11,11 @@ use Illuminate\Support\Facades\Mail;
 class VerificationService
 {
     protected int $digits;
+
     protected int $ttlMinutes;
+
     protected int $verifiedTtlMinutes;
+
     protected int $resendCooldown;
 
     public function __construct()
@@ -32,28 +35,25 @@ class VerificationService
         Cache::put($this->otpKey('email', $email), $code, now()->addMinutes($this->ttlMinutes));
         Cache::put($this->otpSentKey('email', $email), true, now()->addSeconds($this->resendCooldown));
 
-        $mailDelivered = false;
-
         try {
             Mail::to($email)->send(new VerificationCodeMail(null, $code, $this->ttlMinutes));
-            $mailDelivered = true;
-            Log::info('Email verification code sent', ['email' => $email]);
         } catch (\Throwable $e) {
-            // Same pattern as SMS: OTP stays valid even if delivery provider fails.
-            Log::warning('Verification email delivery failed: ' . $e->getMessage(), [
-                'email' => $email,
-                'code' => $code,
+            Cache::forget($this->otpKey('email', $email));
+            Cache::forget($this->otpSentKey('email', $email));
+            Log::warning('Verification email delivery failed', [
+                'exception' => get_class($e),
             ]);
+
+            throw new \UnexpectedValueException('Email delivery is temporarily unavailable. Please try again later.', 0, $e);
         }
 
         $result = [
             'sent' => true,
-            'mail_delivered' => $mailDelivered,
+            'mail_delivered' => true,
             'expires_in_minutes' => $this->ttlMinutes,
         ];
 
-        // Let signup continue when SMTP is misconfigured; code is also in laravel.log.
-        if (!$mailDelivered || config('verification.expose_otp')) {
+        if (app()->environment('local', 'testing') && config('verification.expose_otp')) {
             $result['dev_code'] = $code;
         }
 
@@ -65,7 +65,7 @@ class VerificationService
         $email = strtolower(trim($email));
         $code = trim($code);
 
-        if (!$this->validateOtp($this->otpKey('email', $email), $code)) {
+        if (! $this->validateOtp($this->otpKey('email', $email), $code)) {
             return false;
         }
 
@@ -97,7 +97,7 @@ class VerificationService
             'expires_in_minutes' => $this->ttlMinutes,
         ];
 
-        if (!$smsDelivered || config('verification.expose_otp')) {
+        if (! $smsDelivered || config('verification.expose_otp')) {
             $result['dev_code'] = $code;
         }
 
@@ -109,7 +109,7 @@ class VerificationService
         $normalized = $this->normalizePhone($phone);
         $code = trim($code);
 
-        if (!$this->validateOtp($this->otpKey('phone', $normalized), $code)) {
+        if (! $this->validateOtp($this->otpKey('phone', $normalized), $code)) {
             return false;
         }
 
@@ -164,7 +164,7 @@ class VerificationService
     {
         $apiKey = config('verification.companies_house_api_key');
 
-        if (!$apiKey) {
+        if (! $apiKey) {
             if ($this->looksLikeUkCompanyNumber($companyNumber)) {
                 return [
                     'verified' => 'pending',
@@ -187,7 +187,7 @@ class VerificationService
                 ->timeout(15)
                 ->get("https://api.company-information.service.gov.uk/company/{$companyNumber}");
 
-            if (!$response->successful()) {
+            if (! $response->successful()) {
                 return [
                     'verified' => false,
                     'message' => 'Company not found in Companies House register.',
@@ -203,12 +203,12 @@ class VerificationService
             $vatMessage = null;
             if ($vatNumber) {
                 $vatOk = $this->isValidUkVatFormat($vatNumber);
-                if (!$vatOk) {
+                if (! $vatOk) {
                     $vatMessage = 'VAT number format is invalid for UK.';
                 }
             }
 
-            if (!$active) {
+            if (! $active) {
                 return [
                     'verified' => false,
                     'message' => 'Company found but status is not active.',
@@ -217,7 +217,7 @@ class VerificationService
                 ];
             }
 
-            if (!$vatOk) {
+            if (! $vatOk) {
                 return [
                     'verified' => false,
                     'message' => $vatMessage,
@@ -233,7 +233,7 @@ class VerificationService
                 'company_status' => $data['company_status'] ?? null,
             ];
         } catch (\Throwable $e) {
-            Log::warning('Companies House lookup failed: ' . $e->getMessage());
+            Log::warning('Companies House lookup failed: '.$e->getMessage());
 
             return [
                 'verified' => 'pending',
@@ -258,7 +258,7 @@ class VerificationService
                     ->asForm()
                     ->post("https://api.twilio.com/2010-04-01/Accounts/{$sid}/Messages.json", [
                         'From' => $from,
-                        'To' => (str_starts_with($phone, '+') ? $phone : '+' . $phone),
+                        'To' => (str_starts_with($phone, '+') ? $phone : '+'.$phone),
                         'Body' => $message,
                     ]);
 
@@ -272,7 +272,7 @@ class VerificationService
                     'body' => $response->body(),
                 ]);
             } catch (\Throwable $e) {
-                Log::warning('Twilio SMS failed: ' . $e->getMessage(), ['phone' => $phone]);
+                Log::warning('Twilio SMS failed: '.$e->getMessage(), ['phone' => $phone]);
             }
         }
 
@@ -293,6 +293,7 @@ class VerificationService
     protected function validateOtp(string $cacheKey, string $code): bool
     {
         $stored = Cache::get($cacheKey);
+
         return $stored && hash_equals((string) $stored, $code);
     }
 
@@ -305,28 +306,30 @@ class VerificationService
 
     protected function otpKey(string $type, string $identifier): string
     {
-        return "verification_otp_{$type}_" . md5($identifier);
+        return "verification_otp_{$type}_".md5($identifier);
     }
 
     protected function otpSentKey(string $type, string $identifier): string
     {
-        return "verification_sent_{$type}_" . md5($identifier);
+        return "verification_sent_{$type}_".md5($identifier);
     }
 
     protected function verifiedKey(string $type, string $identifier): string
     {
-        return "verification_verified_{$type}_" . md5($identifier);
+        return "verification_verified_{$type}_".md5($identifier);
     }
 
     protected function normalizePhone(string $phone): string
     {
         $digits = preg_replace('/\D+/', '', $phone);
+
         return $digits ?: trim($phone);
     }
 
     protected function isUkCountry(string $country): bool
     {
         $normalized = strtolower($country);
+
         return in_array($normalized, ['uk', 'gb', 'united kingdom', 'great britain', 'england', 'scotland', 'wales', 'northern ireland'], true);
     }
 
@@ -338,6 +341,7 @@ class VerificationService
     protected function isValidUkVatFormat(string $vat): bool
     {
         $vat = preg_replace('/^GB/i', '', $vat);
+
         return (bool) preg_match('/^\d{9}$/', $vat) || (bool) preg_match('/^\d{12}$/', $vat);
     }
 }

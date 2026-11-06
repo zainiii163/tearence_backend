@@ -6,7 +6,7 @@ return [
     'verified_ttl_minutes' => (int) env('VERIFICATION_VERIFIED_TTL', 60),
     'resend_cooldown_seconds' => (int) env('VERIFICATION_RESEND_COOLDOWN', 60),
 
-    /** When true, OTP is included in API response (for testing). Auto-on when mail fails. */
+    /** Include OTP in API responses only in local/testing environments when explicitly enabled. */
     'expose_otp' => (bool) env('VERIFICATION_EXPOSE_OTP', false),
 
     /** Frontend URL for password-reset links and verification pages */
