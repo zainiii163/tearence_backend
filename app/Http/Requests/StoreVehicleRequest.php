@@ -34,6 +34,7 @@ class StoreVehicleRequest extends FormRequest
             'make_id' => 'required|exists:vehicle_makes,id',
             'model_id' => 'required_without:custom_model|exists:vehicle_models,id',
             'custom_model' => 'required_without:model_id|string|max:255',
+            'custom_make' => 'nullable|string|max:255',
             'title' => 'required|string|max:255',
             'tagline' => 'nullable|string|max:255',
             'description' => 'nullable|string',

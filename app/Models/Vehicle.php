@@ -201,7 +201,13 @@ class Vehicle extends Model
         }
         
         $makeName = $this->make?->name ?? 'Unknown Make';
+        if (strtolower($makeName) === 'other' && $this->custom_make) {
+            $makeName = $this->custom_make;
+        }
         $modelName = $this->vehicleModel?->name ?? '';
+        if ((strtolower($modelName) === 'other' || $modelName === '') && $this->custom_model) {
+            $modelName = $this->custom_model;
+        }
         $year = $this->year ?? '';
         
         $fullName = trim("{$year} {$makeName} {$modelName}");

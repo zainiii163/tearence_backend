@@ -152,6 +152,17 @@ class VehicleController extends Controller
         return new VehicleCollection($vehicles);
     }
 
+    /**
+     * A vehicle whose model is not in the list still needs a model row; use (or create) "Other" for that make.
+     */
+    private function otherModelId(int $makeId): int
+    {
+        return VehicleModel::firstOrCreate(
+            ['make_id' => $makeId, 'name' => 'Other'],
+            ['slug' => 'other-'.$makeId, 'is_active' => true]
+        )->id;
+    }
+
     public function store(StoreVehicleRequest $request): JsonResponse
     {
         try {
@@ -169,7 +180,8 @@ class VehicleController extends Controller
                 'business_id' => $request->business_id,
                 'category_id' => $request->category_id,
                 'make_id' => $request->make_id,
-                'model_id' => $request->model_id,
+                'model_id' => $request->model_id ?: $this->otherModelId((int) $request->make_id),
+                'custom_make' => $request->custom_make,
                 'custom_model' => $request->custom_model,
                 'title' => $request->title,
                 'tagline' => $request->tagline,
@@ -323,6 +335,9 @@ class VehicleController extends Controller
             DB::beginTransaction();
 
             $vehicleData = $request->validated();
+            if (empty($vehicleData['model_id']) && ! empty($vehicleData['custom_model']) && ! empty($vehicleData['make_id'] ?? $vehicle->make_id)) {
+                $vehicleData['model_id'] = $this->otherModelId((int) ($vehicleData['make_id'] ?? $vehicle->make_id));
+            }
 
             // Handle main image
             if ($request->hasFile('main_image')) {

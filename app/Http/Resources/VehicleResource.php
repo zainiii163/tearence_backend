@@ -38,6 +38,8 @@ class VehicleResource extends JsonResource
             'color' => $this->color,
             'doors' => $this->doors,
             'seats' => $this->seats,
+            'custom_make' => $this->custom_make,
+            'custom_model' => $this->custom_model,
             'body_type' => $this->body_type,
             'vin' => $this->vin,
             'registration_number' => $this->registration_number,
@@ -134,7 +136,7 @@ class VehicleResource extends JsonResource
             'make' => $this->whenLoaded('make', function () {
                 return [
                     'id' => $this->make->id,
-                    'name' => $this->make->name,
+                    'name' => (strtolower($this->make->name) === 'other' && $this->custom_make) ? $this->custom_make : $this->make->name,
                     'slug' => $this->make->slug,
                     'country' => $this->make->country,
                     'logo' => $this->make->logo,
@@ -143,7 +145,7 @@ class VehicleResource extends JsonResource
             'vehicle_model' => $this->whenLoaded('vehicleModel', function () {
                 return [
                     'id' => $this->vehicleModel->id,
-                    'name' => $this->vehicleModel->name,
+                    'name' => (strtolower($this->vehicleModel->name) === 'other' && $this->custom_model) ? $this->custom_model : $this->vehicleModel->name,
                     'slug' => $this->vehicleModel->slug,
                     'category' => $this->vehicleModel->category,
                 ];

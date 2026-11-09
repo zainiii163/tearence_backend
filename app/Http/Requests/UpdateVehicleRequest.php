@@ -33,6 +33,8 @@ class UpdateVehicleRequest extends FormRequest
             'category_id' => 'sometimes|required|exists:vehicle_categories,id',
             'make_id' => 'sometimes|required|exists:vehicle_makes,id',
             'model_id' => 'sometimes|required|exists:vehicle_models,id',
+            'custom_make' => 'sometimes|nullable|string|max:255',
+            'custom_model' => 'sometimes|nullable|string|max:255',
             'title' => 'sometimes|required|string|max:255',
             'tagline' => 'sometimes|nullable|string|max:255',
             'description' => 'sometimes|nullable|string',
