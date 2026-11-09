@@ -53,6 +53,10 @@ class BuySellController extends Controller
             $query->where('condition', $request->condition);
         }
 
+        if ($request->filled('item_type') && in_array($request->item_type, ['for_sale', 'for_swap', 'give_away'], true)) {
+            $query->where('item_type', $request->item_type);
+        }
+
         if ($request->price_min || $request->price_max) {
             $query->byPriceRange($request->price_min, $request->price_max);
         }
@@ -206,6 +210,8 @@ class BuySellController extends Controller
             'brand' => 'nullable|string|max:100',
             'model' => 'nullable|string|max:100',
             'color' => 'nullable|string|max:50',
+            'item_type' => 'nullable|in:for_sale,for_swap,give_away',
+            'swap_for' => 'nullable|string|max:255',
             'dimensions' => 'nullable|string|max:200',
             'weight' => 'nullable|numeric|min:0',
             'material' => 'nullable|string|max:100',
@@ -431,6 +437,8 @@ class BuySellController extends Controller
             'brand' => 'nullable|string|max:100',
             'model' => 'nullable|string|max:100',
             'color' => 'nullable|string|max:50',
+            'item_type' => 'nullable|in:for_sale,for_swap,give_away',
+            'swap_for' => 'nullable|string|max:255',
             'dimensions' => 'nullable|string|max:200',
             'weight' => 'nullable|numeric|min:0',
             'material' => 'nullable|string|max:100',

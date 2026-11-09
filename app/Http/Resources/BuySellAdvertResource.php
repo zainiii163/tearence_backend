@@ -22,6 +22,8 @@ class BuySellAdvertResource extends JsonResource
             'price' => $this->price,
             'currency' => $this->currency ?? 'USD',
             'condition' => $this->condition,
+            'item_type' => $this->item_type ?? 'for_sale',
+            'swap_for' => $this->swap_for,
             'category' => [
                 'id' => $this->category->id,
                 'name' => $this->category->name,

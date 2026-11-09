@@ -40,6 +40,8 @@ class BuySellAdvert extends Model
         'brand',
         'model',
         'color',
+        'item_type',
+        'swap_for',
         'dimensions',
         'weight',
         'material',
