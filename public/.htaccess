@@ -15,7 +15,7 @@
     RewriteRule ^ %1 [L,R=301]
 
     # A missing image or upload gets a plain 404 here instead of starting Laravel for it
-    RewriteCond %{REQUEST_URI} ^/(storage|images|img|uploads)/
+    RewriteCond %{REQUEST_URI} ^/(public/)?(storage|images|img|uploads)/
     RewriteCond %{REQUEST_FILENAME} !-f
     RewriteRule ^ - [R=404,L]
 
