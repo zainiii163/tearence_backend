@@ -344,7 +344,7 @@ Route::group([
 
     // AI Advertiser acquisition assistant (public, rate-limited)
     Route::prefix('advertiser-leads')->group(function () {
-        Route::get('/config', [\App\Http\Controllers\Api\AdvertiserLeadController::class, 'config']);
+        Route::get('/config', [\App\Http\Controllers\Api\AdvertiserLeadController::class, 'config'])->middleware('cache.public:600');
         Route::post('/sessions', [\App\Http\Controllers\Api\AdvertiserLeadController::class, 'startSession'])
             ->middleware('throttle:30,1');
         Route::get('/sessions/{token}', [\App\Http\Controllers\Api\AdvertiserLeadController::class, 'showSession'])
@@ -627,7 +627,7 @@ Route::group([
     });
 
     // Homepage marketplace hub tiles (real listing images + counts)
-    Route::get('/marketplace-hubs', [\App\Http\Controllers\Api\MarketplaceHubController::class, 'index']);
+    Route::get('/marketplace-hubs', [\App\Http\Controllers\Api\MarketplaceHubController::class, 'index'])->middleware('cache.public:300');
 
 
 
