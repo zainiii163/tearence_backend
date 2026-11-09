@@ -15,6 +15,7 @@ class BannerAd extends Model
     protected $table = 'banner_ads';
 
     protected $fillable = [
+        'paid_at',
         'title',
         'slug',
         'description',
@@ -57,6 +58,7 @@ class BannerAd extends Model
         'promotion_start' => 'date',
         'promotion_end' => 'date',
         'promotion_price' => 'decimal:2',
+        'paid_at' => 'datetime',
         'is_verified_business' => 'boolean',
         'is_active' => 'boolean',
         'approved_at' => 'datetime',
@@ -152,6 +154,15 @@ class BannerAd extends Model
     /**
      * Scope a query to only include active banner ads.
      */
+    /** Banners that may show around the pages: paid, approved by us, live and inside their dates. */
+    public function scopeShowable($query)
+    {
+        return $query->where('is_active', true)->where('status', 'active')
+            ->whereNotNull('paid_at')->whereNotNull('approved_at')
+            ->where(fn ($q) => $q->whereNull('promotion_start')->orWhere('promotion_start', '<=', now()))
+            ->where(fn ($q) => $q->whereNull('promotion_end')->orWhere('promotion_end', '>=', now()->startOfDay()));
+    }
+
     public function scopeActive($query)
     {
         return $query->where('is_active', true)->where('status', 'active');

@@ -2231,6 +2231,12 @@ Route::group([
 
         Route::get('/promotion-options', [BannerAdController::class, 'promotionOptions']);
 
+        Route::get('/placements', [BannerAdController::class, 'placements'])->middleware('throttle:120,1');
+
+        Route::get('/{id}/display', [BannerAdController::class, 'display'])->whereNumber('id');
+
+        Route::post('/{slug}/track-view', [BannerAdController::class, 'trackView'])->middleware('throttle:120,1');
+
         // Authenticated static routes before /{slug}
         Route::middleware('jwt.auth')->group(function () {
             Route::get('/my-banners', [BannerAdController::class, 'myBanners']);
@@ -2271,6 +2277,16 @@ Route::group([
     });
 
 
+
+    // Classifieds board (small written notices)
+    Route::group(['prefix' => 'classified-ads'], function () {
+        Route::get('/', [\App\Http\Controllers\Api\ClassifiedAdController::class, 'index']);
+        Route::middleware('jwt.auth')->group(function () {
+            Route::get('/mine', [\App\Http\Controllers\Api\ClassifiedAdController::class, 'mine']);
+            Route::post('/', [\App\Http\Controllers\Api\ClassifiedAdController::class, 'store'])->middleware('verified.to.post');
+            Route::delete('/{id}', [\App\Http\Controllers\Api\ClassifiedAdController::class, 'destroy'])->whereNumber('id');
+        });
+    });
 
     // Banner Upload System
 

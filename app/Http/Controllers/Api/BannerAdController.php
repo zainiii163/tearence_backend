@@ -240,16 +240,17 @@ class BannerAdController extends Controller
                 if ($verified instanceof JsonResponse) {
                     return $verified;
                 }
+                // Paid banners are checked by us before they show on the site
                 $bannerAd->update([
-                    'status' => 'active',
-                    'is_active' => true,
+                    'status' => 'pending',
+                    'is_active' => false,
+                    'paid_at' => now(),
                 ]);
-                $bannerAd->category?->updateActiveBannersCount();
 
                 return response()->json([
                     'success' => true,
                     'payment_required' => false,
-                    'message' => 'Banner ad created and activated',
+                    'message' => 'Payment received. Your banner will go live once we have checked it.',
                     'data' => new BannerAdResource($bannerAd->fresh()->load(['category', 'user'])),
                 ], 201);
             }
@@ -299,19 +300,75 @@ class BannerAdController extends Controller
             return $verified;
         }
 
+        // Paid banners are checked by us before they show on the site; the days start when we approve
         $bannerAd->update([
-            'status' => 'active',
-            'is_active' => true,
-            'promotion_start' => now(),
-            'promotion_end' => now()->addDays($this->resolvePromoDurationDays($tierKey)),
+            'status' => 'pending',
+            'is_active' => false,
+            'paid_at' => now(),
         ]);
-        $bannerAd->category?->updateActiveBannersCount();
 
         return response()->json([
             'success' => true,
-            'message' => 'Payment confirmed. Banner is now live.',
+            'message' => 'Payment received. Your banner will go live once we have checked it.',
             'data' => new BannerAdResource($bannerAd->fresh()->load(['category', 'user'])),
         ]);
+    }
+
+    /**
+     * Banners for one position on one page (side edges, top or bottom strip).
+     * Only paid banners that we have approved are returned.
+     */
+    public function placements(Request $request): JsonResponse
+    {
+        $position = in_array($request->query('position'), ['side', 'top', 'bottom'], true) ? $request->query('position') : 'side';
+        $page = strtolower(trim((string) $request->query('page', '')));
+        $limit = max(1, min(4, (int) $request->query('limit', 2)));
+
+        $query = BannerAd::with('category')->showable()->whereIn('banner_size', config("banner_pages.sizes.$position"));
+
+        $slugs = config("banner_pages.pages.$page");
+        if ($slugs) {
+            $query->whereHas('category', fn ($q) => $q->whereIn('slug', $slugs));
+        }
+
+        $weights = config('banner_pages.tier_weight');
+        $banners = $query->get()
+            ->sortByDesc(fn ($b) => [($weights[$b->promotion_tier] ?? 1), random_int(0, 1000)])
+            ->take($limit)
+            ->values()
+            ->map(fn ($b) => [
+                'id' => $b->id,
+                'slug' => $b->slug,
+                'title' => $b->title,
+                'business_name' => $b->business_name,
+                'banner_size' => $b->banner_size,
+                'banner_type' => $b->banner_type,
+                'image_url' => url('/api/v1/banner-ads/'.$b->id.'/display'),
+                'destination_link' => $b->destination_link,
+            ]);
+
+        return response()->json(['success' => true, 'data' => $banners])
+            ->header('Cache-Control', 'public, max-age=60');
+    }
+
+    /** The banner picture itself, for banners that are paid and approved (the public preview is watermarked). */
+    public function display(int $id)
+    {
+        $banner = BannerAd::showable()->findOrFail($id);
+        $path = $this->resolveBannerFilePath($banner);
+        if (! $path) {
+            abort(404, 'Banner image not found');
+        }
+
+        return response()->file($path, ['Cache-Control' => 'public, max-age=3600']);
+    }
+
+    /** Count one showing of a banner. */
+    public function trackView(string $slug): JsonResponse
+    {
+        BannerAd::showable()->where('slug', $slug)->first()?->incrementViews();
+
+        return response()->json(['success' => true]);
     }
 
     /**
@@ -520,74 +577,25 @@ class BannerAdController extends Controller
      */
     public function promotionOptions(): JsonResponse
     {
-        $options = [
-            [
-                'tier' => 'promoted',
-                'name' => 'Promoted Banner',
-                'price' => 50.00,
-                'currency' => 'GBP',
-                'duration' => 30,
-                'benefits' => [
-                    'Highlighted banner',
-                    'Appears above standard banners',
-                    'Promoted badge',
-                    '2× more visibility'
-                ]
-            ],
-            [
-                'tier' => 'featured',
-                'name' => 'Featured Banner',
-                'price' => 100.00,
-                'currency' => 'GBP',
-                'duration' => 30,
-                'benefits' => [
-                    'Top of category pages',
-                    'Larger banner preview',
-                    'Priority in search results',
-                    'Included in weekly Featured Banners email',
-                    'Featured badge',
-                    '4× more visibility'
-                ],
-                'is_popular' => true
-            ],
-            [
-                'tier' => 'sponsored',
-                'name' => 'Sponsored Banner',
-                'price' => 200.00,
-                'currency' => 'GBP',
-                'duration' => 30,
-                'benefits' => [
-                    'Homepage placement',
-                    'Category top placement',
-                    'Included in homepage slider',
-                    'Included in social media promotion',
-                    'Sponsored badge',
-                    'Maximum visibility'
-                ]
-            ],
-            [
-                'tier' => 'network_boost',
-                'name' => 'Network-Wide Boost',
-                'price' => 500.00,
-                'currency' => 'GBP',
-                'duration' => 30,
-                'benefits' => [
-                    'Appears across multiple pages',
-                    'Banner Ads page',
-                    'Homepage',
-                    'Category pages',
-                    'Related search pages',
-                    'Included in email newsletters',
-                    'Included in push notifications',
-                    'Top Spotlight badge',
-                    'Ultimate visibility'
-                ]
-            ]
-        ];
+        // Same paid plans and prices as every other advert (editable in Filament), so what is shown is what is charged
+        $plans = app(\App\Services\PromoPricingService::class)->allActivePlans('banners', true)
+            ->filter(fn ($p) => $p->tier !== 'free' && (float) $p->price_usd > 0)
+            ->sortBy('price_usd')
+            ->values();
+
+        $options = $plans->map(fn ($p) => [
+            'tier' => $p->tier === 'paid' ? 'standard' : $p->tier,
+            'name' => $p->tier === 'paid' ? 'Boost Banner' : trim(str_replace(' Ad', '', (string) $p->name)).' Banner',
+            'price' => (float) $p->price_usd,
+            'currency' => 'USD',
+            'duration' => (int) $p->duration_days,
+            'benefits' => array_values((array) ($p->features ?? [])),
+            'is_popular' => (bool) ($p->is_popular ?? false),
+        ])->all();
 
         return response()->json([
             'success' => true,
-            'data' => $options
+            'data' => $options,
         ]);
     }
 

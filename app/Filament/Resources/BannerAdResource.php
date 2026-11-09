@@ -328,6 +328,11 @@ class BannerAdResource extends Resource
                     ->searchable()
                     ->sortable(),
                 
+                Tables\Columns\TextColumn::make('paid_at')
+                    ->label('Paid')
+                    ->dateTime()
+                    ->placeholder('Awaiting payment')
+                    ->sortable(),
                 Tables\Columns\BadgeColumn::make('status')
                     ->label('Status')
                     ->colors([
@@ -421,13 +426,18 @@ class BannerAdResource extends Resource
                     ->icon('heroicon-o-check-circle')
                     ->color('success')
                     ->requiresConfirmation()
-                    ->visible(fn ($record) => $record->status === 'pending')
+                    ->modalDescription('The banner has been paid for. Approving it makes it show around the site pages for its paid days.')
+                    ->visible(fn ($record) => $record->status === 'pending' && $record->paid_at !== null)
                     ->action(function ($record) {
+                        $days = (int) (\App\Models\PromoPricingPlan::where('tier', $record->promotion_tier === 'standard' ? 'paid' : $record->promotion_tier)->value('duration_days') ?: 15);
                         $record->update([
                             'status' => 'active',
                             'is_active' => true,
                             'approved_at' => now(),
+                            'promotion_start' => now(),
+                            'promotion_end' => now()->addDays($days),
                         ]);
+                        $record->category?->updateActiveBannersCount();
                     }),
                 
                 Tables\Actions\Action::make('reject')
