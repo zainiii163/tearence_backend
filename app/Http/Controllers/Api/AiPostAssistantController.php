@@ -28,4 +28,19 @@ class AiPostAssistantController extends Controller
 
         return response()->json(['success' => true, 'data' => $draft]);
     }
+
+    /** Helps someone selling a business: reads their website and notes and returns what it found. Posts nothing. */
+    public function businessDraft(Request $request, \App\Services\BusinessSaleDraftService $drafts): JsonResponse
+    {
+        $data = $request->validate([
+            'website' => 'nullable|string|max:300',
+            'notes' => 'nullable|string|max:3000',
+        ]);
+
+        if (blank($data['website'] ?? null) && blank($data['notes'] ?? null)) {
+            return response()->json(['success' => false, 'message' => 'Add your website address or a few notes about the business.'], 422);
+        }
+
+        return response()->json(['success' => true, 'data' => $drafts->draft($data['website'] ?? null, $data['notes'] ?? null)]);
+    }
 }

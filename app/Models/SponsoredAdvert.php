@@ -118,9 +118,10 @@ class SponsoredAdvert extends Model
     /**
      * Scope a query to only include active sponsored adverts.
      */
+    /** Only adverts that have been paid for show on the Sponsored page. */
     public function scopeActive($query)
     {
-        return $query->where('is_active', true);
+        return $query->where('is_active', true)->where('payment_status', 'paid');
     }
 
     /**

@@ -451,8 +451,10 @@ class SponsoredAdvertController extends Controller
             ], 422);
         }
 
+        // Members can never switch an advert on, change what was paid, or mark themselves verified from an edit
         $data = $request->except([
-            'main_image', 'additional_images', 'logo'
+            'main_image', 'additional_images', 'logo',
+            'is_active', 'payment_status', 'sponsorship_price', 'sponsorship_start_date', 'sponsorship_end_date', 'verified_seller',
         ]);
 
         // Update slug if title changed

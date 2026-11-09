@@ -342,6 +342,10 @@ Route::group([
     Route::post('/ai-post-assistant/draft', [\App\Http\Controllers\Api\AiPostAssistantController::class, 'draft'])
         ->middleware(['jwt.auth', 'throttle:30,1']);
 
+    // Helps someone selling a business: reads their website and notes to fill the Businesses for Sale form
+    Route::post('/ai-post-assistant/business-draft', [\App\Http\Controllers\Api\AiPostAssistantController::class, 'businessDraft'])
+        ->middleware(['jwt.auth', 'throttle:20,1']);
+
     // AI Advertiser acquisition assistant (public, rate-limited)
     Route::prefix('advertiser-leads')->group(function () {
         Route::get('/config', [\App\Http\Controllers\Api\AdvertiserLeadController::class, 'config'])->middleware('cache.public:600');
