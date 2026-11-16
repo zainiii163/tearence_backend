@@ -140,6 +140,7 @@ class JobController extends Controller
         }
 
         $payload = $job->toArray();
+        $payload['company_page'] = $this->companyPageFor($job);
         $viewerId = Auth::id();
         if (! $viewerId) {
             try {
@@ -452,6 +453,9 @@ class JobController extends Controller
             'experience_level' => 'required|string|in:entry,junior,mid,senior,executive,entry_level,mid_level,senior_level',
             'education_level' => 'nullable|string|in:high_school,associate,bachelor,master,doctorate,diploma,phd,none',
             'remote_available' => 'boolean',
+            'qualifications' => 'nullable|string|max:2000',
+            'preferred_language' => 'nullable|string|max:255',
+            'work_mode' => 'nullable|string|in:onsite,remote,online,hybrid',
             'application_method' => 'required|string|in:email,website,phone,in_person,platform,link',
             'application_email' => 'nullable|required_if:application_method,email|email|max:255',
             'application_phone' => 'nullable|required_if:application_method,phone|string|max:50',
@@ -862,6 +866,9 @@ class JobController extends Controller
             'salary_max' => $salary['max'],
             'experience_level' => $experienceLevel,
             'education_level' => $this->mapEducationLevel($request->education_level),
+            'qualifications' => $request->qualifications,
+            'preferred_language' => $request->preferred_language,
+            'work_mode' => $request->work_mode,
             $cols['remote'] => $request->boolean('remote_available'),
             'application_method' => $this->mapApplicationMethod($request->application_method),
             $cols['email'] => $applicationEmail,
@@ -922,5 +929,34 @@ class JobController extends Controller
         }
 
         return ['min' => null, 'max' => null];
+    }
+
+    /**
+     * Link a vacancy to the poster's registered business page, if there is one.
+     */
+    private function companyPageFor(Job $job): ?array
+    {
+        try {
+            // Same match the company page uses for its Careers tab
+            $business = \App\Models\CustomerBusiness::where(function ($q) use ($job) {
+                $q->where('customer_id', $job->user_id)
+                    ->orWhere('business_name', $job->company_name);
+            })
+                ->orderByRaw('customer_id = ? desc', [$job->user_id])
+                ->orderBy('id')
+                ->first();
+            if (! $business) {
+                return null;
+            }
+
+            return [
+                'id' => $business->id,
+                'slug' => $business->slug,
+                'name' => $business->business_name,
+                'logo' => $business->business_logo,
+            ];
+        } catch (\Throwable $e) {
+            return null;
+        }
     }
 }

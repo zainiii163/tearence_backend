@@ -177,6 +177,10 @@ class JobSeekerController extends Controller
             'longitude' => 'nullable|numeric|between:-180,180',
             'location_name' => 'nullable|string|max:255',
             'willing_to_relocate' => 'boolean',
+            'qualifications' => 'nullable|string|max:2000',
+            'preferred_work_locations' => 'nullable|string|max:1000',
+            'languages_spoken' => 'nullable|string|max:255',
+            'languages_written' => 'nullable|string|max:255',
         ]);
 
         // Check if user already has a profile
@@ -496,6 +500,10 @@ class JobSeekerController extends Controller
             'longitude' => $request->longitude,
             'location_name' => $request->location_name,
             'willing_to_relocate' => $request->boolean('willing_to_relocate'),
+            'qualifications' => $request->qualifications,
+            'preferred_work_locations' => $request->preferred_work_locations,
+            'languages_spoken' => $request->languages_spoken,
+            'languages_written' => $request->languages_written,
         ];
 
         if (JobSeekerSchema::usesActiveFlag()) {
