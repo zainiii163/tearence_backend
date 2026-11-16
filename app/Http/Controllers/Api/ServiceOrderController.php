@@ -25,6 +25,9 @@ class ServiceOrderController extends Controller
 
     private const FLOW_REFUNDED = 'refunded';
 
+    /** Days the buyer has to confirm before the provider is paid automatically. */
+    public const AUTO_RELEASE_DAYS = 3;
+
     public function index(Request $request): JsonResponse
     {
         $query = ServiceOrder::with(['service', 'buyer', 'seller', 'package']);
@@ -91,8 +94,10 @@ class ServiceOrderController extends Controller
             ], 422);
         }
 
+        // Checkout always charges USD. Providers also quote a local price, kept for reference.
         $package = null;
-        $totalPrice = (float) ($service->starting_price ?? 0);
+        $localPrice = (float) ($service->starting_price ?? 0);
+        $totalPrice = $this->usdPrice($service->starting_price_usd, $service->currency, $service->starting_price);
 
         if ($request->package_id) {
             $package = ServicePackage::findOrFail($request->package_id);
@@ -102,13 +107,14 @@ class ServiceOrderController extends Controller
                     'message' => 'Invalid package for this service',
                 ], 400);
             }
-            $totalPrice = (float) $package->price;
+            $localPrice = (float) $package->price;
+            $totalPrice = $this->usdPrice($package->price_usd, $package->currency ?: $service->currency, $package->price);
         }
 
         if ($totalPrice <= 0) {
             return response()->json([
                 'success' => false,
-                'message' => 'Service price is not configured',
+                'message' => 'This service has no USD price yet. Ask the provider to add one.',
             ], 400);
         }
 
@@ -123,6 +129,8 @@ class ServiceOrderController extends Controller
                 'package_id' => $request->package_id,
                 'requirements' => $requirements,
                 'total_price' => $totalPrice,
+                'local_price' => $localPrice,
+                'local_currency' => strtoupper((string) ($service->currency ?: 'USD')),
                 'fee_percent' => $fee['fee_percent'],
                 'platform_fee' => $fee['platform_fee'],
                 'seller_amount' => $fee['seller_amount'],
@@ -331,18 +339,67 @@ class ServiceOrderController extends Controller
             ], 400);
         }
 
+        if ($order->delivered_at) {
+            return response()->json([
+                'success' => true,
+                'message' => 'Already marked as delivered. Waiting for the buyer to confirm.',
+                'data' => $order,
+            ]);
+        }
+
+        // The provider only marks the work delivered. The money stays held until the buyer
+        // confirms, or it is released automatically after the review window.
+        $order->delivered_at = now();
+        $order->save();
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Marked as delivered. You are paid once the buyer confirms, or automatically after '
+                .self::AUTO_RELEASE_DAYS.' days.',
+            'data' => $order,
+        ]);
+    }
+
+    public function confirmDelivery(ServiceOrder $order): JsonResponse
+    {
+        if ((int) $order->buyer_id !== (int) Auth::id()) {
+            return response()->json(['success' => false, 'message' => 'Unauthorized'], 403);
+        }
+
+        if ($order->status !== 'in_progress' || ! $order->delivered_at) {
+            return response()->json([
+                'success' => false,
+                'message' => 'The provider has not marked this order as delivered yet',
+            ], 400);
+        }
+
+        $this->releaseOrder($order);
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Thank you. The provider has been paid.',
+            'data' => $order->fresh(),
+        ]);
+    }
+
+    /** Mark the order completed and release the held money to the provider's earnings. */
+    public function releaseOrder(ServiceOrder $order): void
+    {
         $order->status = 'completed';
         $order->completed_at = now();
         $order->save();
 
-        // The client's payment was held by WWA while the work was in progress
         $this->moneyFlow()->setSourceStatus('service_order', $order->id, 'completed');
+    }
 
-        return response()->json([
-            'success' => true,
-            'message' => 'Order completed successfully',
-            'data' => $order,
-        ]);
+    /** Positive USD price: the provider's USD quote, or the plain price when the service is in USD. */
+    private function usdPrice(mixed $usd, ?string $currency, mixed $plain): float
+    {
+        if ($usd !== null && (float) $usd > 0) {
+            return round((float) $usd, 2);
+        }
+
+        return strtoupper((string) $currency) === 'USD' ? round((float) $plain, 2) : 0.0;
     }
 
     public function requestRefund(Request $request, ServiceOrder $order): JsonResponse

@@ -1444,6 +1444,8 @@ Route::group([
 
         Route::post('/{order}/complete', [ServiceOrderController::class, 'completeOrder']);
 
+        Route::post('/{order}/confirm-delivery', [ServiceOrderController::class, 'confirmDelivery']);
+
         Route::post('/{order}/refund', [ServiceOrderController::class, 'requestRefund']);
 
         Route::post('/{order}/review', [ServiceOrderController::class, 'addReview']);
@@ -2572,6 +2574,9 @@ Route::group([
         Route::get('/earnings', [SellerMarketplaceController::class, 'earnings']);
         Route::get('/payouts', [SellerMarketplaceController::class, 'payouts']);
         Route::post('/payouts', [SellerMarketplaceController::class, 'requestPayout'])
+            ->middleware('throttle:payments');
+        Route::get('/stripe-connect/status', [\App\Http\Controllers\Api\StripeConnectController::class, 'status']);
+        Route::post('/stripe-connect/onboard', [\App\Http\Controllers\Api\StripeConnectController::class, 'onboard'])
             ->middleware('throttle:payments');
     });
 

@@ -28,6 +28,7 @@ class Service extends Model
         'service_type',
         'starting_price',
         'currency',
+        'starting_price_usd',
         'delivery_time',
         'availability',
         'country',

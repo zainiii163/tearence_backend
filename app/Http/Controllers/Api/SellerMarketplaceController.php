@@ -82,6 +82,17 @@ class SellerMarketplaceController extends Controller
         }
 
         $method = strtolower((string) $request->input('method', 'crypto'));
+
+        if ($method === 'stripe') {
+            $customer = Auth::user();
+            if (empty($customer->stripe_account_id) || ! $customer->stripe_payouts_enabled) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Connect your Stripe account first to be paid through Stripe.',
+                ], 422);
+            }
+        }
+
         $cryptoNetwork = strtolower((string) $request->input('crypto_network', ''));
         $cryptoAddress = trim((string) $request->input('crypto_address', ''));
         $cryptoCurrency = $request->input('crypto_currency');
@@ -113,7 +124,7 @@ class SellerMarketplaceController extends Controller
             'currency' => 'USD',
             'method' => $method,
             'payout_details' => $request->input('payout_details')
-                ?: ($method === 'crypto' ? ($cryptoNetwork.' · '.$cryptoAddress) : null),
+                ?: ($method === 'crypto' ? ($cryptoNetwork.' · '.$cryptoAddress) : ($method === 'stripe' ? 'Stripe Connect' : null)),
             'notes' => $request->input('notes'),
             'status' => 'pending',
             'reference' => 'SELL-'.strtoupper(Str::random(8)),

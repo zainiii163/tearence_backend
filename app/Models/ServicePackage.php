@@ -18,6 +18,7 @@ class ServicePackage extends Model
         'description',
         'price',
         'currency',
+        'price_usd',
         'delivery_time',
         'features',
         'revisions',

@@ -17,6 +17,8 @@ class ServiceOrder extends Model
         'package_id',
         'requirements',
         'total_price',
+        'local_price',
+        'local_currency',
         'fee_percent',
         'platform_fee',
         'seller_amount',
@@ -29,18 +31,21 @@ class ServiceOrder extends Model
         'buyer_notes',
         'seller_notes',
         'completed_at',
+        'delivered_at',
         'cancelled_at',
         'refund_amount',
     ];
 
     protected $casts = [
         'total_price' => 'decimal:2',
+        'local_price' => 'decimal:2',
         'fee_percent' => 'decimal:2',
         'platform_fee' => 'decimal:2',
         'seller_amount' => 'decimal:2',
         'refund_amount' => 'decimal:2',
         'requirements' => 'array',
         'completed_at' => 'datetime',
+        'delivered_at' => 'datetime',
         'cancelled_at' => 'datetime',
         'paid_at' => 'datetime',
     ];
@@ -72,7 +77,7 @@ class ServiceOrder extends Model
 
     public function review()
     {
-        return $this->hasOne(ServiceReview::class);
+        return $this->hasOne(ServiceReview::class, 'order_id');
     }
 
     // Scopes

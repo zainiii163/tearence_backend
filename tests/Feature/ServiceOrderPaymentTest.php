@@ -124,7 +124,11 @@ class ServiceOrderPaymentTest extends TestCase
         // The client cannot accept their own order; the freelancer can
         $this->postJson("/api/v1/service-orders/{$orderId}/accept", [], $this->auth($buyer))->assertForbidden();
         $this->postJson("/api/v1/service-orders/{$orderId}/accept", [], $this->auth($seller))->assertOk()->assertJsonPath('data.status', 'in_progress');
-        $this->postJson("/api/v1/service-orders/{$orderId}/complete", [], $this->auth($seller))->assertOk()->assertJsonPath('data.status', 'completed');
+        // Marking delivered does not pay the freelancer: the buyer has to confirm
+        $this->postJson("/api/v1/service-orders/{$orderId}/complete", [], $this->auth($seller))->assertOk()->assertJsonPath('data.status', 'in_progress');
+        $this->getJson('/api/v1/seller/earnings', $this->auth($seller))->assertJsonPath('data.totals.held', 180);
+        $this->postJson("/api/v1/service-orders/{$orderId}/confirm-delivery", [], $this->auth($seller))->assertForbidden();
+        $this->postJson("/api/v1/service-orders/{$orderId}/confirm-delivery", [], $this->auth($buyer))->assertOk()->assertJsonPath('data.status', 'completed');
 
         $this->getJson('/api/v1/seller/earnings', $this->auth($seller))
             ->assertJsonPath('data.totals.held', 0)
@@ -140,6 +144,48 @@ class ServiceOrderPaymentTest extends TestCase
         $this->assertEquals(180, $metrics['earnings']['value']);
         $this->assertEquals(20, $metrics['fees']['value']);
         $this->assertEquals(180, $finance['summary']['income']);
+    }
+
+    public function test_local_price_is_shown_but_the_buyer_is_charged_the_usd_price(): void
+    {
+        [, $sellerUser] = $this->freelancer();
+        $service = $this->service($sellerUser, 15000);
+        $service->forceFill(['currency' => 'PHP', 'starting_price_usd' => 260])->save();
+
+        $this->postJson('/api/v1/service-orders', ['service_id' => $service->id, 'requirements' => 'Grow my page'], $this->auth($this->customer()))
+            ->assertCreated()
+            ->assertJsonPath('data.total_price', '260.00')
+            ->assertJsonPath('data.local_price', '15000.00')
+            ->assertJsonPath('data.local_currency', 'PHP')
+            ->assertJsonPath('data.platform_fee', '26.00')
+            ->assertJsonPath('data.seller_amount', '234.00');
+    }
+
+    public function test_non_usd_service_without_a_usd_price_cannot_be_ordered(): void
+    {
+        [, $sellerUser] = $this->freelancer();
+        $service = $this->service($sellerUser, 15000);
+        $service->forceFill(['currency' => 'PHP'])->save();
+
+        $this->postJson('/api/v1/service-orders', ['service_id' => $service->id, 'requirements' => 'Grow my page'], $this->auth($this->customer()))
+            ->assertStatus(400);
+    }
+
+    public function test_delivered_orders_are_released_after_the_review_window(): void
+    {
+        [$seller, $sellerUser] = $this->freelancer();
+        $buyer = $this->customer();
+        $orderId = $this->paidOrder($buyer, $this->service($sellerUser));
+        $this->postJson("/api/v1/service-orders/{$orderId}/accept", [], $this->auth($seller))->assertOk();
+        $this->postJson("/api/v1/service-orders/{$orderId}/complete", [], $this->auth($seller))->assertOk();
+
+        $this->artisan('service-orders:release-delivered')->assertSuccessful();
+        $this->getJson("/api/v1/service-orders/{$orderId}", $this->auth($buyer))->assertOk()->assertJsonPath('data.status', 'in_progress');
+
+        DB::table('service_orders')->where('id', $orderId)->update(['delivered_at' => now()->subDays(4)]);
+        $this->artisan('service-orders:release-delivered')->assertSuccessful();
+        $this->getJson("/api/v1/service-orders/{$orderId}", $this->auth($buyer))->assertJsonPath('data.status', 'completed');
+        $this->getJson('/api/v1/seller/earnings', $this->auth($seller))->assertJsonPath('data.totals.available', 180);
     }
 
     public function test_rejected_paid_order_releases_nothing_to_the_freelancer(): void

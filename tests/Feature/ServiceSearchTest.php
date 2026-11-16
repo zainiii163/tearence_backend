@@ -41,7 +41,7 @@ class ServiceSearchTest extends TestCase
         $mains = collect($this->getJson('/api/v1/services/categories')->assertOk()->json('mains'));
 
         $this->assertSame(
-            ['Graphics & Design', 'Programming & Tech', 'Digital Marketing', 'Writing & Translation', 'Video & Animation', 'AI Services', 'Business'],
+            ['Graphics & Design', 'Programming & Tech', 'Digital Marketing', 'Writing & Translation', 'Video & Animation', 'AI Services', 'Business', 'Social Media & Growth'],
             $mains->pluck('name')->all()
         );
         $tech = collect($mains->firstWhere('slug', 'programming-tech')['children'])->pluck('slug')->all();

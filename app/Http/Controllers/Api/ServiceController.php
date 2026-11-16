@@ -511,6 +511,7 @@ class ServiceController extends Controller
                 'description' => $packageData['description'],
                 'price' => $packageData['price'],
                 'currency' => $currency,
+                'price_usd' => $packageData['price_usd'] ?? ($currency === 'USD' ? $packageData['price'] : null),
                 'delivery_time' => $packageData['delivery_time'],
                 'features' => ServiceFormHelper::normalizeListField($packageData['features'] ?? []) ?? [],
                 'revisions' => $packageData['revisions'] ?? 1,

@@ -53,6 +53,7 @@ class SellerMarketplacePayoutResource extends Resource
 
                         Forms\Components\Select::make('method')
                             ->options([
+                                'stripe' => 'Stripe',
                                 'crypto' => 'Crypto (USDT / USDC)',
                                 'paypal' => 'PayPal',
                                 'bank' => 'Bank transfer',
@@ -132,6 +133,20 @@ class SellerMarketplacePayoutResource extends Resource
                 ]),
             ])
             ->actions([
+                Tables\Actions\Action::make('send_stripe')
+                    ->label('Approve & send via Stripe')
+                    ->icon('heroicon-o-paper-airplane')
+                    ->color('warning')
+                    ->requiresConfirmation()
+                    ->visible(fn (SellerMarketplacePayout $record) => $record->method === 'stripe' && in_array($record->status, ['pending', 'processing'], true) && empty($record->provider_payout_id))
+                    ->action(function (SellerMarketplacePayout $record) {
+                        try {
+                            app(\App\Services\StripePayoutService::class)->approveAndSend($record);
+                            Notification::make()->title('Provider paid through Stripe')->success()->send();
+                        } catch (Throwable $e) {
+                            Notification::make()->title('Stripe payout failed')->body($e->getMessage())->danger()->send();
+                        }
+                    }),
                 Tables\Actions\Action::make('send_crypto')
                     ->label('Approve & send crypto')
                     ->icon('heroicon-o-paper-airplane')
