@@ -942,6 +942,7 @@ class JobController extends Controller
                 $q->where('customer_id', $job->user_id)
                     ->orWhere('business_name', $job->company_name);
             })
+                ->orderByRaw('business_name = ? desc', [(string) $job->company_name])
                 ->orderByRaw('customer_id = ? desc', [$job->user_id])
                 ->orderBy('id')
                 ->first();

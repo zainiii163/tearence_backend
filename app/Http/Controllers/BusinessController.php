@@ -747,10 +747,17 @@ class BusinessController extends APIController
         }
 
         try {
+            // An account that owns several business pages must not show its jobs on all of them:
+            // match the owner only when it has a single page, otherwise match by company name.
+            $ownsSeveralPages = CustomerBusiness::where('customer_id', $business->customer_id)->count() > 1;
             $jobs = Job::query()
-                ->where(function ($q) use ($business) {
-                    $q->where('user_id', $business->customer_id)
-                        ->orWhere('company_name', $business->business_name);
+                ->where(function ($q) use ($business, $ownsSeveralPages) {
+                    if (! $ownsSeveralPages) {
+                        $q->where('user_id', $business->customer_id)
+                            ->orWhere('company_name', $business->business_name);
+                    } else {
+                        $q->where('company_name', $business->business_name);
+                    }
                 })
                 ->where(function ($q) {
                     $q->where('is_active', true)->orWhere('status', 'active');

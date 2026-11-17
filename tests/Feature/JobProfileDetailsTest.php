@@ -82,4 +82,31 @@ class JobProfileDetailsTest extends TestCase
             ->assertJsonPath('data.qualifications', 'NVQ level 2')
             ->assertJsonPath('data.company_page.name', 'Acme Ltd');
     }
+
+    public function test_job_links_to_the_page_named_as_the_company_when_the_owner_has_several_pages(): void
+    {
+        $c = $this->customer();
+        $catId = \DB::table('job_categories')->value('id');
+        if (! $catId) {
+            $this->markTestSkipped('No job category in the local database.');
+        }
+        foreach (['Earlier Page Ltd', 'Studio Games Ltd'] as $name) {
+            \DB::table('customer_business')->insert([
+                'customer_id' => $c->customer_id, 'slug' => Str::slug($name).'-'.Str::random(5),
+                'business_name' => $name, 'business_phone_number' => '1', 'business_address' => 'x', 'business_email' => 'a@x.test', 'created_at' => now(), 'updated_at' => now(),
+            ]);
+        }
+        $job = \App\Models\Job::forceCreate(array_filter([
+            'user_id' => $c->customer_id, 'job_category_id' => $catId,
+            'category_id' => \Schema::hasColumn('jobs', 'category_id') ? $catId : null,
+            'title' => 'QA tester', 'slug' => 'qa-'.Str::random(6),
+            'description' => 'Test games.', 'company_name' => 'Studio Games Ltd',
+            'country' => 'UK', 'city' => 'Leeds', 'work_type' => 'full_time', 'experience_level' => 'entry',
+            'is_active' => 1, 'status' => 'active', 'application_email' => 'a@x.test',
+        ], fn ($v) => $v !== null));
+
+        $this->getJson('/api/v1/jobs/public/'.$job->id)
+            ->assertOk()
+            ->assertJsonPath('data.company_page.name', 'Studio Games Ltd');
+    }
 }
