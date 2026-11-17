@@ -69,8 +69,18 @@ class BusinessDashboardStatsService
             }
         }
 
+        $overview = null;
+        if ($category !== 'property' && CategoryOverviewService::supports($category)) {
+            $overview = app(CategoryOverviewService::class)->build(
+                $category,
+                $customerId ? \App\Models\Customer::find($customerId) : null,
+                $stats
+            );
+        }
+
         return [
             'category' => $category,
+            'overview' => $overview,
             'property' => $propertyInsights,
             'stats' => $stats,
             'trends' => $trends,
