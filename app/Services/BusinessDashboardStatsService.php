@@ -58,8 +58,20 @@ class BusinessDashboardStatsService
             $stats['campaigns'] = $stats['listings'];
         }
 
+        $propertyInsights = null;
+        if ($category === 'property') {
+            $propertyInsights = $this->propertyInsights($customerId);
+            if ($propertyInsights) {
+                $stats['listings'] = $propertyInsights['total'];
+                $stats['views'] = $propertyInsights['views'];
+                $stats['enquiries'] = $propertyInsights['enquiries'];
+                $recentListings = $propertyInsights['recent'] ?: $recentListings;
+            }
+        }
+
         return [
             'category' => $category,
+            'property' => $propertyInsights,
             'stats' => $stats,
             'trends' => $trends,
             'performance' => $performance,
@@ -410,6 +422,62 @@ class BusinessDashboardStatsService
                 'max' => max($offers, 5),
                 'percent' => min(100, round(((int) ($stats['offers'] ?? 0) / max($offers, 5)) * 100)),
             ],
+        ];
+    }
+
+    /**
+     * Numbers a property business cares about, from the properties it owns
+     * (properties.user_id holds the customer id).
+     */
+    private function propertyInsights(?int $customerId): ?array
+    {
+        if (! $customerId || ! Schema::hasTable('properties') || ! Schema::hasColumn('properties', 'user_id')) {
+            return null;
+        }
+
+        $has = fn (string $c) => Schema::hasColumn('properties', $c);
+        $base = fn () => DB::table('properties')->where('user_id', $customerId)
+            ->when($has('deleted_at'), fn ($q) => $q->whereNull('deleted_at'));
+
+        $rows = $base()->get();
+        $isSale = fn ($r) => in_array(strtolower((string) ($r->category ?? '')), ['buy', 'sale', 'auction', 'invest'], true);
+        $isRent = fn ($r) => in_array(strtolower((string) ($r->category ?? '')), ['rent', 'lease'], true);
+        $status = fn ($r) => strtolower((string) ($r->sale_status ?? 'available'));
+        $live = fn ($r) => $status($r) === 'available' && (bool) ($r->active ?? true);
+
+        $availableSale = $rows->filter(fn ($r) => $isSale($r) && $live($r));
+        $availableRent = $rows->filter(fn ($r) => $isRent($r) && $live($r));
+
+        $recent = $rows->sortByDesc('id')->take(6)->map(fn ($r) => [
+            'id' => $r->id,
+            'title' => $r->title,
+            'city' => $r->city ?? null,
+            'category' => $r->category ?? null,
+            'sale_status' => $status($r),
+            'price' => isset($r->price) ? (float) $r->price : null,
+            'currency' => $r->currency ?? null,
+            'views' => (int) ($r->views ?? 0),
+            'enquiries' => (int) ($r->enquiries ?? 0),
+            'image' => $r->cover_image ?? null,
+        ])->values()->all();
+
+        return [
+            'total' => $rows->count(),
+            'for_sale' => $availableSale->count(),
+            'to_rent' => $availableRent->count(),
+            'under_offer' => $rows->filter(fn ($r) => $status($r) === 'under_offer')->count(),
+            'sold' => $rows->filter(fn ($r) => $status($r) === 'sold')->count(),
+            'let' => $rows->filter(fn ($r) => $status($r) === 'let')->count(),
+            'pending_approval' => $has('approved') ? $rows->filter(fn ($r) => ! ($r->approved ?? true))->count() : 0,
+            'featured' => $rows->filter(fn ($r) => ! empty($r->featured_until) && strtotime((string) $r->featured_until) > time())->count(),
+            'views' => (int) $rows->sum('views'),
+            'saves' => (int) $rows->sum('saves'),
+            'enquiries' => (int) $rows->sum('enquiries'),
+            'portfolio_value' => round((float) $availableSale->sum('price'), 2),
+            'sold_value' => round((float) $rows->filter(fn ($r) => $status($r) === 'sold')->sum(fn ($r) => (float) ($r->sold_price ?: $r->price)), 2),
+            'monthly_rent_roll' => round((float) $availableRent->sum('price'), 2),
+            'currency' => $rows->pluck('currency')->filter()->first(),
+            'recent' => $recent,
         ];
     }
 }

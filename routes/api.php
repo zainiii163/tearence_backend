@@ -774,6 +774,9 @@ Route::group([
 
         Route::get('/{id}/listings', [BusinessController::class, 'listings']);
 
+        // Properties a property business has on the market (public)
+        Route::get('/{id}/properties', [BusinessController::class, 'properties']);
+
         // Members' adverts on their business page
         Route::get('/{id}/member-adverts', [SubscriptionController::class, 'businessPageAdverts']);
 

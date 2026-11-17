@@ -38,6 +38,7 @@ class BusinessController extends APIController
                 'index',
                 'show',
                 'listings',
+                'properties',
                 'getBySlug',
                 'detail',
                 'acceptStaffInvite',
@@ -521,6 +522,35 @@ class BusinessController extends APIController
     /**
      * Public promotions / listings owned or branded by this business.
      */
+    /**
+     * Public list of the properties a business has on the market (properties.user_id = customer id).
+     */
+    public function properties($id)
+    {
+        $business = is_numeric($id) ? CustomerBusiness::find($id) : null;
+        $business = $business ?: CustomerBusiness::where('slug', $id)->first();
+        if (! $business) {
+            return $this->errorResponse('Data not found.', Response::HTTP_NOT_FOUND);
+        }
+        if (! Schema::hasTable('properties') || ! $business->customer_id) {
+            return $this->successResponse(['items' => []], '', Response::HTTP_OK);
+        }
+
+        $rows = DB::table('properties')
+            ->where('user_id', $business->customer_id)
+            ->whereNull('deleted_at')
+            ->where('active', 1)
+            ->where(function ($q) {
+                $q->where('approved', 1)->orWhereNull('approved');
+            })
+            ->orderByDesc('id')
+            ->limit(60)
+            ->get(['id', 'title', 'slug', 'category', 'property_type', 'city', 'country', 'price', 'currency',
+                'bedrooms', 'bathrooms', 'cover_image', 'sale_status']);
+
+        return $this->successResponse(['items' => $rows], '', Response::HTTP_OK);
+    }
+
     public function listings($id)
     {
         $business = null;
