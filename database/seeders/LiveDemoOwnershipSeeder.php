@@ -63,6 +63,10 @@ class LiveDemoOwnershipSeeder extends Seeder
                 'application_email' => $employer->business_email,
                 'is_verified_employer' => true,
                 'verified_employer' => 1,
+                'is_active' => true,
+                'status' => 'active',
+                'posted_at' => now(),
+                'expires_at' => now()->addYear(),
             ])->save();
         }
 
