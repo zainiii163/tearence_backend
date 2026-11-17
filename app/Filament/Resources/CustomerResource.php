@@ -131,6 +131,37 @@ class CustomerResource extends Resource
             ])
             ->actions([
                 Tables\Actions\EditAction::make(),
+                Tables\Actions\Action::make('openDashboard')
+                    ->label('Open dashboard')
+                    ->icon('heroicon-o-arrow-top-right-on-square')
+                    ->color('gray')
+                    ->visible(fn (Customer $r) => (bool) (auth()->user()?->is_super_admin) && ! $r->is_restricted)
+                    ->requiresConfirmation()
+                    ->modalHeading('Open this member\'s dashboard')
+                    ->modalDescription('Signs you in as this member on the website for 30 minutes, without their password. Use it for support and checks only; the visit is logged.')
+                    ->action(function (Customer $record) {
+                        // Re-check on the server: the button is hidden for others, but the action must refuse too
+                        abort_unless(auth()->user()?->is_super_admin, 403);
+
+                        $guard = auth('api');
+                        $guard->setTTL(30);
+                        $token = $guard->login($record);
+                        $guard->setTTL((int) config('jwt.ttl', 60));
+
+                        \Illuminate\Support\Facades\Log::info('admin_open_member_dashboard', [
+                            'admin_id' => auth()->id(),
+                            'admin_email' => auth()->user()?->email,
+                            'customer_id' => $record->customer_id,
+                        ]);
+
+                        $type = \Illuminate\Support\Facades\DB::table('customer_business')
+                            ->where('customer_id', $record->customer_id)->exists() ? 'business' : 'basic';
+                        $base = rtrim((string) config('verification.frontend_url'), '/');
+
+                        // The token goes in the URL fragment so it is never sent to a server or written to access logs
+                        return redirect()->away($base.'/admin-open#token='.urlencode($token)
+                            .'&customer_id='.$record->customer_id.'&type='.$type);
+                    }),
                 Tables\Actions\Action::make('restrict')
                     ->label('Restrict')
                     ->icon('heroicon-o-no-symbol')
