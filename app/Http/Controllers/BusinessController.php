@@ -779,6 +779,8 @@ class BusinessController extends APIController
 
             return [
                 'id' => $job->id,
+                'slug' => $job->slug,
+                'is_job' => true,
                 'title' => $job->title,
                 'description' => $job->description,
                 'location' => $location,
