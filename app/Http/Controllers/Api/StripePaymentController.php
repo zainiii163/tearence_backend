@@ -312,11 +312,13 @@ class StripePaymentController extends Controller
         $sig = $request->header('Stripe-Signature', '');
         $secret = (string) config('stripe.webhook_secret', '');
 
-        if ($secret !== '') {
-            // Lightweight HMAC check (Stripe signed payload). Full stripe-php constructEvent optional.
-            if ($sig === '' || ! str_contains($sig, 't=') || ! str_contains($sig, 'v1=')) {
-                return response()->json(['success' => false, 'message' => 'Invalid signature'], 400);
+        if ($secret === '') {
+            // Without a signing secret nothing can be trusted: refuse on the live site.
+            if (app()->environment('production')) {
+                return response()->json(['success' => false, 'message' => 'Webhook not configured'], 503);
             }
+        } elseif (! self::validSignature($payload, (string) $sig, $secret)) {
+            return response()->json(['success' => false, 'message' => 'Invalid signature'], 400);
         }
 
         $event = json_decode($payload, true);
@@ -341,5 +343,40 @@ class StripePaymentController extends Controller
         }
 
         return response()->json(['success' => true, 'received' => true]);
+    }
+
+    /**
+     * Stripe-Signature is "t=<unix time>,v1=<hmac>[,v1=<hmac>]" where the hmac is
+     * SHA-256 of "<t>.<raw body>" with the endpoint signing secret. Requests older
+     * than five minutes are refused so a captured request cannot be replayed.
+     */
+    public static function validSignature(string $payload, string $header, string $secret, int $tolerance = 300): bool
+    {
+        $timestamp = null;
+        $signatures = [];
+        foreach (explode(',', $header) as $part) {
+            [$key, $value] = array_pad(explode('=', trim($part), 2), 2, '');
+            if ($key === 't') {
+                $timestamp = $value;
+            } elseif ($key === 'v1' && $value !== '') {
+                $signatures[] = $value;
+            }
+        }
+
+        if (! ctype_digit((string) $timestamp) || $signatures === []) {
+            return false;
+        }
+        if (abs(time() - (int) $timestamp) > $tolerance) {
+            return false;
+        }
+
+        $expected = hash_hmac('sha256', $timestamp.'.'.$payload, $secret);
+        foreach ($signatures as $signature) {
+            if (hash_equals($expected, $signature)) {
+                return true;
+            }
+        }
+
+        return false;
     }
 }
