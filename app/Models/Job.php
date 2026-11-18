@@ -51,6 +51,7 @@ class Job extends Model
         'qualifications',
         'preferred_language',
         'work_mode',
+        'placement',
         'salary_min',
         'salary_max',
         'salary_currency',
@@ -174,6 +175,69 @@ class Job extends Model
     public function scopeVerified($query)
     {
         return $query->where('verified_employer', true);
+    }
+
+    /** Free vacancies one business can keep on its business page. More need a boost. */
+    public const FREE_BUSINESS_PAGE_LIMIT = 6;
+
+    /** Vacancies page: posts placed there, older posts (no placement) and boosted posts. */
+    public function scopeOnVacanciesPage($query)
+    {
+        if (! \Illuminate\Support\Facades\Schema::hasColumn($this->getTable(), 'placement')) {
+            return $query;
+        }
+
+        return $query->where(function ($q) {
+            $q->whereNull('placement')
+                ->orWhereIn('placement', ['vacancies', 'both'])
+                ->orWhere(function ($p) {
+                    $p->where('is_featured', true)
+                        ->where(function ($f) {
+                            $f->whereNull('featured_until')->orWhere('featured_until', '>', now());
+                        });
+                });
+        });
+    }
+
+    /** Business page: posts placed there, older posts (no placement) and boosted posts. */
+    public function scopeOnBusinessPage($query)
+    {
+        if (! \Illuminate\Support\Facades\Schema::hasColumn($this->getTable(), 'placement')) {
+            return $query;
+        }
+
+        return $query->where(function ($q) {
+            $q->whereNull('placement')
+                ->orWhereIn('placement', ['business_page', 'both'])
+                ->orWhere(function ($p) {
+                    $p->where('is_featured', true)
+                        ->where(function ($f) {
+                            $f->whereNull('featured_until')->orWhere('featured_until', '>', now());
+                        });
+                });
+        });
+    }
+
+    /** Free (unboosted) vacancies a member keeps on the business page. */
+    public static function freeBusinessPageCount(int $userId, ?int $exceptId = null): int
+    {
+        if (! \Illuminate\Support\Facades\Schema::hasColumn((new static)->getTable(), 'placement')) {
+            return 0;
+        }
+
+        return (int) static::query()
+            ->where('user_id', $userId)
+            ->where('placement', 'business_page')
+            ->active()
+            ->notExpired()
+            ->when($exceptId, fn ($q) => $q->where('id', '!=', $exceptId))
+            ->where(function ($q) {
+                $q->where('is_featured', false)->orWhereNull('is_featured')
+                    ->orWhere(function ($f) {
+                        $f->whereNotNull('featured_until')->where('featured_until', '<=', now());
+                    });
+            })
+            ->count();
     }
 
     public function scopePromoted($query)

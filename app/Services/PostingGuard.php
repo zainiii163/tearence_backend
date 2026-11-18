@@ -79,7 +79,23 @@ class PostingGuard
             return null;
         }
 
+        // Free business-page posts have their own limit (6 vacancies, 6 adverts per business page,
+        // enforced in the controllers), so they do not use the weekly or monthly allowance.
+        if (self::isBusinessPagePost($request)) {
+            return null;
+        }
+
         return self::consumeQuota($user);
+    }
+
+    /** A vacancy or advert that goes only on the member's own business page. */
+    public static function isBusinessPagePost(Request $request): bool
+    {
+        if (! $request->isMethod('POST') || ! preg_match('~^api/v1/(jobs|promoted-adverts)/?$~', $request->path())) {
+            return false;
+        }
+
+        return $request->input('placement') === 'business_page' || $request->boolean('page_only');
     }
 
     /** Counts one post against the member's allowance; returns an error response when it is used up. */

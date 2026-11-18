@@ -123,7 +123,8 @@ class PromotedAdvertController extends Controller
             'email' => 'required|email',
             'website' => 'nullable|url',
             'social_links' => 'nullable|array',
-            'promotion_tier' => 'required|in:promoted_basic,promoted_plus,promoted_premium,network_wide_boost',
+            'page_only' => 'sometimes|boolean',
+            'promotion_tier' => 'required_unless:page_only,1,true|in:promoted_basic,promoted_plus,promoted_premium,network_wide_boost',
         ]);
 
         if ($validator->fails()) {
@@ -136,6 +137,10 @@ class PromotedAdvertController extends Controller
 
         // Set promotion price based on promo matrix (server-side)
         $data = $validator->validated();
+
+        if (! empty($data['page_only'])) {
+            return $this->storePageOnlyAdvert($data);
+        }
         $tierKey = $this->resolveCanonicalPromoTier($data['promotion_tier'] ?? 'promoted_basic', 'promoted');
         $promoAmount = $this->resolvePromoAmountForTier($tierKey);
         $durationDays = $this->resolvePromoDurationDays($tierKey);
@@ -209,6 +214,94 @@ class PromotedAdvertController extends Controller
         );
     }
 
+    /** Free adverts one business keeps on its business page. More need a boost. */
+    public const FREE_PAGE_ADVERT_LIMIT = 6;
+
+    /**
+     * Free advert that shows only on the owner's business page (up to FREE_PAGE_ADVERT_LIMIT).
+     * Stored as a draft so no site-wide list picks it up until it is boosted.
+     */
+    private function storePageOnlyAdvert(array $data): JsonResponse
+    {
+        $customerId = (int) Auth::id();
+        // promoted_adverts.user_id points at users.user_id, which is not the customer id
+        $userId = (int) (\App\Helpers\CommunityAuthHelper::usersUserId() ?? $customerId);
+        $business = \App\Models\CustomerBusiness::where('customer_id', $customerId)
+            ->orderByRaw('business_name = ? desc', [(string) ($data['business_name'] ?? '')])
+            ->orderBy('id')
+            ->first();
+
+        if (! $business) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Create your business page first to add free adverts to it.',
+                'error' => ['code' => 'NO_BUSINESS_PAGE'],
+            ], 422);
+        }
+
+        $user = Auth::user();
+        $isStaff = $user && \App\Services\PostingGuard::isStaff($user);
+        $used = PromotedAdvert::where('user_id', $userId)->where('page_only', true)->count();
+        if (! $isStaff && $used >= self::FREE_PAGE_ADVERT_LIMIT) {
+            return response()->json([
+                'success' => false,
+                'message' => 'You have used your '.self::FREE_PAGE_ADVERT_LIMIT.' free business page adverts. Boost one, or remove one, to add another.',
+                'error' => ['code' => 'FREE_LIMIT_REACHED'],
+            ], 422);
+        }
+
+        unset($data['page_only']);
+        $data['promotion_tier'] = 'promoted_basic';
+        $data['promotion_price'] = 0;
+        $data['user_id'] = $userId;
+        $data['business_name'] = $business->business_name;
+        $data['status'] = 'draft';
+        $data['is_active'] = false;
+        $data['approved_at'] = now();
+        $data['promotion_start'] = now();
+        $data['promotion_end'] = null;
+
+        $advert = PromotedAdvert::create($data);
+        $advert->forceFill(['page_only' => true])->save();
+
+        return response()->json([
+            'success' => true,
+            'payment_required' => false,
+            'message' => 'Advert added to your business page.',
+            'free_used' => $used + 1,
+            'free_limit' => self::FREE_PAGE_ADVERT_LIMIT,
+            'data' => $advert->fresh(),
+        ], 201);
+    }
+
+    /**
+     * Boost a free business page advert: it keeps showing on the page while the payment is pending,
+     * and becomes a normal promoted advert (shown site-wide) once completePayment succeeds.
+     */
+    public function boost(Request $request, string $id): JsonResponse
+    {
+        $validated = $request->validate([
+            'promotion_tier' => 'required|in:promoted_basic,promoted_plus,promoted_premium,network_wide_boost',
+        ]);
+
+        $ownerIds = array_filter([(int) Auth::id(), (int) \App\Helpers\CommunityAuthHelper::usersUserId(null, false)]);
+        $advert = PromotedAdvert::whereIn('user_id', $ownerIds)->where('page_only', true)->findOrFail($id);
+
+        $tierKey = $this->resolveCanonicalPromoTier($validated['promotion_tier'], 'promoted');
+        $amount = $this->resolvePromoAmountForTier($tierKey);
+        $advert->update([
+            'promotion_tier' => $validated['promotion_tier'],
+            'promotion_price' => $amount,
+        ]);
+
+        return $this->paymentRequiredListingResponse(
+            $advert->fresh(),
+            $amount,
+            'promoted',
+            'Payment required to boost this advert.'
+        );
+    }
+
     /**
      * Confirm payment and activate a pending promoted advert.
      */
@@ -216,7 +309,8 @@ class PromotedAdvertController extends Controller
     {
         $promotedAdvert = PromotedAdvert::findOrFail($id);
 
-        if ((int) $promotedAdvert->user_id !== (int) Auth::id()) {
+        $ownerIds = array_filter([(int) Auth::id(), (int) \App\Helpers\CommunityAuthHelper::usersUserId(null, false)]);
+        if (! in_array((int) $promotedAdvert->user_id, $ownerIds, true)) {
             return response()->json(['success' => false, 'message' => 'Unauthorized'], 403);
         }
 
@@ -271,6 +365,9 @@ class PromotedAdvertController extends Controller
             'promotion_start' => now(),
             'promotion_end' => now()->addDays($this->resolvePromoDurationDays($tierKey)),
         ]);
+        if ($promotedAdvert->page_only) {
+            $promotedAdvert->forceFill(['page_only' => false])->save();
+        }
 
         return response()->json([
             'success' => true,

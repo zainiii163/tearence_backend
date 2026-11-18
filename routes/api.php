@@ -2413,6 +2413,10 @@ Route::group([
                 ->where('id', '^[0-9]+$')
                 ->middleware('throttle:payments');
 
+            Route::post('/{id}/boost', [PromotedAdvertController::class, 'boost'])
+                ->where('id', '^[0-9]+$')
+                ->middleware('throttle:payments');
+
             Route::put('/{id}', [PromotedAdvertController::class, 'update'])->where('id', '^[0-9]+$');
 
             Route::delete('/{id}', [PromotedAdvertController::class, 'destroy'])->where('id', '^[0-9]+$');

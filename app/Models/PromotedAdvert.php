@@ -56,6 +56,7 @@ class PromotedAdvert extends Model
         'status',
         'is_active',
         'is_featured',
+        'page_only',
         'approved_at',
         'user_id',
     ];

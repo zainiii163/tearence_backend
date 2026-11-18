@@ -586,6 +586,9 @@ class BusinessController extends APIController
                 })
                 ->where(function ($inner) {
                     $inner->where('is_active', true)->orWhere('status', 'active');
+                    if (Schema::hasColumn('promoted_adverts', 'page_only')) {
+                        $inner->orWhere('page_only', true);
+                    }
                 })
                 ->orderByDesc('is_featured')
                 ->orderByDesc('id')
@@ -594,6 +597,8 @@ class BusinessController extends APIController
                 ->each(function ($ad) use ($push) {
                     $push([
                         'id' => $ad->id,
+                        'page_only' => (bool) ($ad->page_only ?? false),
+                        'free_limit' => \App\Http\Controllers\Api\PromotedAdvertController::FREE_PAGE_ADVERT_LIMIT,
                         'title' => $ad->title,
                         'slug' => $ad->slug,
                         'tagline' => $ad->tagline,
@@ -751,6 +756,7 @@ class BusinessController extends APIController
             // match the owner only when it has a single page, otherwise match by company name.
             $ownsSeveralPages = CustomerBusiness::where('customer_id', $business->customer_id)->count() > 1;
             $jobs = Job::query()
+                ->onBusinessPage()
                 ->where(function ($q) use ($business, $ownsSeveralPages) {
                     if (! $ownsSeveralPages) {
                         $q->where('user_id', $business->customer_id)

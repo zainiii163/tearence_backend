@@ -28,7 +28,8 @@ class JobController extends Controller
     {
         $query = Job::with(['category', 'user'])
                     ->active()
-                    ->notExpired();
+                    ->notExpired()
+                    ->onVacanciesPage();
 
         // Search
         if ($request->search) {
@@ -167,6 +168,7 @@ class JobController extends Controller
                   ->promoted()
                   ->active()
                   ->notExpired()
+                  ->onVacanciesPage()
                   ->orderBy('posted_at', 'desc')
                   ->limit($request->limit ?? 10)
                   ->get();
@@ -456,6 +458,7 @@ class JobController extends Controller
             'qualifications' => 'nullable|string|max:2000',
             'preferred_language' => 'nullable|string|max:255',
             'work_mode' => 'nullable|string|in:onsite,remote,online,hybrid',
+            'placement' => 'nullable|string|in:business_page,vacancies',
             'application_method' => 'required|string|in:email,website,phone,in_person,platform,link',
             'application_email' => 'nullable|required_if:application_method,email|email|max:255',
             'application_phone' => 'nullable|required_if:application_method,phone|string|max:50',
@@ -471,6 +474,11 @@ class JobController extends Controller
                 'success' => false,
                 'message' => 'Authentication required',
             ], 401);
+        }
+
+        $limitError = $this->placementError($request->input('placement'));
+        if ($limitError) {
+            return $limitError;
         }
 
         try {
@@ -556,7 +564,15 @@ class JobController extends Controller
             'application_phone' => 'nullable|required_if:application_method,phone|string',
             'application_website' => 'nullable|required_if:application_method,website|url',
             'application_instructions' => 'nullable|string',
+            'placement' => 'nullable|string|in:business_page,vacancies',
         ]);
+
+        if ($request->filled('placement') && $request->input('placement') !== $job->placement) {
+            $limitError = $this->placementError($request->input('placement'), (int) $job->id);
+            if ($limitError) {
+                return $limitError;
+            }
+        }
 
         $job->update($request->all());
 
@@ -869,6 +885,7 @@ class JobController extends Controller
             'qualifications' => $request->qualifications,
             'preferred_language' => $request->preferred_language,
             'work_mode' => $request->work_mode,
+            'placement' => $request->input('placement', 'vacancies'),
             $cols['remote'] => $request->boolean('remote_available'),
             'application_method' => $this->mapApplicationMethod($request->application_method),
             $cols['email'] => $applicationEmail,
@@ -934,6 +951,42 @@ class JobController extends Controller
     /**
      * Link a vacancy to the poster's registered business page, if there is one.
      */
+    /**
+     * A vacancy placed on the business page needs a business page, and a business keeps
+     * at most Job::FREE_BUSINESS_PAGE_LIMIT free ones there. Boosted vacancies are not counted.
+     */
+    private function placementError(?string $placement, ?int $exceptJobId = null): ?JsonResponse
+    {
+        if ($placement !== 'business_page') {
+            return null;
+        }
+        $user = Auth::user();
+        if ($user && \App\Services\PostingGuard::isStaff($user)) {
+            return null;
+        }
+        $hasPage = \App\Models\CustomerBusiness::where('customer_id', Auth::id())->exists();
+        if (! $hasPage) {
+            return response()->json([
+                'success' => false,
+                'error' => [
+                    'code' => 'NO_BUSINESS_PAGE',
+                    'message' => 'Create your business page first to post a vacancy on it, or choose the Vacancies page.',
+                ],
+            ], 422);
+        }
+        if (Job::freeBusinessPageCount((int) Auth::id(), $exceptJobId) >= Job::FREE_BUSINESS_PAGE_LIMIT) {
+            return response()->json([
+                'success' => false,
+                'error' => [
+                    'code' => 'FREE_LIMIT_REACHED',
+                    'message' => 'You already have '.Job::FREE_BUSINESS_PAGE_LIMIT.' free vacancies on your business page. Boost one to show it on the Vacancies page too, remove one, or post this one on the Vacancies page.',
+                ],
+            ], 422);
+        }
+
+        return null;
+    }
+
     private function companyPageFor(Job $job): ?array
     {
         try {
