@@ -179,6 +179,7 @@ class Job extends Model
 
     /** Free vacancies one business can keep on its business page. More need a boost. */
     public const FREE_BUSINESS_PAGE_LIMIT = 6;
+    public const SALARY_DISCUSSED = 'To be discussed with the right candidate';
 
     /** Vacancies page: posts placed there, older posts (no placement) and boosted posts. */
     public function scopeOnVacanciesPage($query)
@@ -299,7 +300,7 @@ class Job extends Model
 
     public function getFormattedSalaryAttribute()
     {
-        if (!$this->salary_min && !$this->salary_max) return 'Negotiable';
+        if (!$this->salary_min && !$this->salary_max) return self::SALARY_DISCUSSED;
         
         $currency = $this->salary_currency ?? 'USD';
         
@@ -311,7 +312,7 @@ class Job extends Model
             return $currency . ' ' . number_format($this->salary_min) . '+';
         }
         
-        return 'Negotiable';
+        return self::SALARY_DISCUSSED;
     }
 
     public function getWorkTypeLabelAttribute()

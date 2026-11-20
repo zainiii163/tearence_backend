@@ -102,9 +102,17 @@ class JobController extends Controller
         $perPage = min($request->per_page ?? 20, 100);
         $jobs = $query->paginate($perPage);
 
+        // Each vacancy card links to the employer's company page
+        $items = collect($jobs->items())->map(function ($job) {
+            $row = $job->toArray();
+            $row['company_page'] = $this->companyPageFor($job);
+
+            return $row;
+        })->all();
+
         return response()->json([
             'success' => true,
-            'data' => $jobs->items(),
+            'data' => $items,
             'pagination' => [
                 'current_page' => $jobs->currentPage(),
                 'per_page' => $jobs->perPage(),
