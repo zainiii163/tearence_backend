@@ -1282,6 +1282,16 @@ class BuySellController extends Controller
             'Buy & Sell purchase'
         );
 
+        app(\App\Services\MarketplaceHoldService::class)->open(
+            'buy_sell_purchase',
+            (int) $purchase->id,
+            Auth::id() ? (int) Auth::id() : null,
+            $purchase->seller_id ? (int) $purchase->seller_id : null,
+            (float) ($purchase->seller_amount ?? 0),
+            \App\Services\MarketplaceHoldService::DAYS_PHYSICAL,
+            (string) ($purchase->title ?? 'Buy & Sell purchase')
+        );
+
         return response()->json([
             'success' => true,
             'message' => 'Payment confirmed. The seller has been notified of your purchase.',

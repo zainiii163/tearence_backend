@@ -79,6 +79,12 @@ class Kernel extends ConsoleKernel
                 ->withoutOverlapping()
                 ->runInBackground();
 
+        // Pay sellers when the buyer has not confirmed or disputed within the review window
+        $schedule->command('marketplace:release-due')
+                ->hourly()
+                ->withoutOverlapping()
+                ->runInBackground();
+
         // Advertiser lead nurture emails (day 2 / day 5)
         $schedule->command('advertiser-leads:process-follow-ups')
                 ->everyFifteenMinutes()

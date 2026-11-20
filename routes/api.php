@@ -2587,6 +2587,13 @@ Route::group([
             ->middleware('throttle:payments');
     });
 
+    // Buyer confirms receipt (or reports a problem) before the seller is paid
+    Route::middleware('jwt.auth')->prefix('marketplace-holds')->group(function () {
+        Route::get('/mine', [\App\Http\Controllers\Api\MarketplaceHoldController::class, 'mine']);
+        Route::post('/{id}/confirm', [\App\Http\Controllers\Api\MarketplaceHoldController::class, 'confirm'])->whereNumber('id');
+        Route::post('/{id}/dispute', [\App\Http\Controllers\Api\MarketplaceHoldController::class, 'dispute'])->whereNumber('id');
+    });
+
     // Business templates for sale (pitch decks, grants, plans)
     Route::group(['prefix' => 'business-templates'], function () {
         Route::get('/', [BusinessTemplateController::class, 'index']);

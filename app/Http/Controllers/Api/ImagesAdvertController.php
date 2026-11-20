@@ -1010,6 +1010,16 @@ class ImagesAdvertController extends Controller
                 $purchase->currency ?: 'USD',
                 'Image purchase'
             );
+
+            app(\App\Services\MarketplaceHoldService::class)->open(
+                'image_advert_purchase',
+                (int) $purchase->id,
+                Auth::id() ? (int) Auth::id() : null,
+                $purchase->seller_id ? (int) $purchase->seller_id : null,
+                (float) $sellerAmount,
+                \App\Services\MarketplaceHoldService::DAYS_DIGITAL,
+                'Image purchase'
+            );
         }
 
         return response()->json([

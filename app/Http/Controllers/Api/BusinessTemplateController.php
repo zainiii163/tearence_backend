@@ -341,6 +341,8 @@ class BusinessTemplateController extends Controller
             'status' => 'nullable|in:draft,active,paused,sold',
             'make_premium' => 'nullable|boolean',
             'payment_method' => 'nullable|string|max:50',
+            // Sellers confirm they only sell what is legal where they live and sell (Clive, Nov 2026)
+            'confirm_legal' => 'accepted',
         ]);
 
         if ($validator->fails()) {
@@ -352,7 +354,7 @@ class BusinessTemplateController extends Controller
 
         $data = $validator->validated();
         $makePremium = (bool) ($data['make_premium'] ?? false);
-        unset($data['make_premium'], $data['payment_method']);
+        unset($data['make_premium'], $data['payment_method'], $data['confirm_legal']);
 
         $data['user_id'] = Auth::id();
         $data['category_slug'] = $data['category_slug'] ?? 'default';
@@ -729,6 +731,16 @@ class BusinessTemplateController extends Controller
             optional($purchase->template)->user_id ? (int) $purchase->template->user_id : null,
             'USD',
             'Business template purchase'
+        );
+
+        app(\App\Services\MarketplaceHoldService::class)->open(
+            'template_purchase',
+            (int) $purchase->id,
+            Auth::id() ? (int) Auth::id() : null,
+            optional($purchase->template)->user_id ? (int) $purchase->template->user_id : null,
+            (float) ($purchase->seller_amount ?? 0),
+            \App\Services\MarketplaceHoldService::DAYS_DIGITAL,
+            (string) $purchase->title
         );
 
         return response()->json([
