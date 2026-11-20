@@ -9,9 +9,10 @@ return [
     | Product sales (books, buy-sell, images, services, templates) → buyer pays
     | WWA checkout; PLATFORM_FEE_PERCENT stays with WWA; remainder credited to
     | the seller and withdrawable via seller marketplace crypto payouts.
-    | Platform-owned products (business tools) → 100% WWA.
+    | Platform-owned products (no seller: WWA's own templates and software) → 100% WWA.
+    | Admin fee is 10% on everything (Clive, Nov 2026).
     */
-    'platform_fee_percent' => (float) env('PLATFORM_FEE_PERCENT', 15),
+    'platform_fee_percent' => (float) env('PLATFORM_FEE_PERCENT', 10),
 
     /*
     | Per-category take-rate overriding platform_fee_percent (category keys from

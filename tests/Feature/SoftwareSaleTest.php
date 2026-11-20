@@ -70,7 +70,7 @@ class SoftwareSaleTest extends TestCase
         $this->assertSame('pending', $purchase->payment_status);
     }
 
-    public function test_other_templates_keep_the_platform_rate(): void
+    public function test_other_templates_also_take_ten_percent(): void
     {
         $seller = $this->customer();
         $buyer = $this->customer();
@@ -78,7 +78,21 @@ class SoftwareSaleTest extends TestCase
 
         $id = $this->postJson('/api/v1/business-templates/purchase', ['template_id' => $tpl->id], $this->auth($buyer))->json('data.purchase_id');
 
-        $this->assertSame('15.00', (string) TemplatePurchase::find($id)->fee_percent);
+        $this->assertSame('10.00', (string) TemplatePurchase::find($id)->fee_percent);
+    }
+
+    public function test_wwa_owned_listing_keeps_the_whole_payment(): void
+    {
+        $seller = $this->customer();
+        $buyer = $this->customer();
+        $tpl = $this->listing($seller);
+        $tpl->forceFill(['user_id' => null])->save();
+
+        $id = $this->postJson('/api/v1/business-templates/purchase', ['template_id' => $tpl->id], $this->auth($buyer))->assertCreated()->json('data.purchase_id');
+
+        $purchase = TemplatePurchase::find($id);
+        $this->assertSame('12.00', (string) $purchase->platform_fee);
+        $this->assertSame('0.00', (string) $purchase->seller_amount);
     }
 
     public function test_file_is_not_given_before_payment(): void

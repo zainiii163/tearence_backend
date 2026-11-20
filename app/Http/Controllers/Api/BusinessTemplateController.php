@@ -637,7 +637,10 @@ class BusinessTemplateController extends Controller
         }
 
         $price = (float) $template->price;
-        $fee = PlatformFeeHelper::split($price, $template->vertical === 'software' ? 'software' : null);
+        // WWA's own templates/software (no seller) keep 100%; seller listings pay the 10% admin fee.
+        $fee = $template->user_id
+            ? PlatformFeeHelper::split($price, $template->vertical === 'software' ? 'software' : null)
+            : ['fee_percent' => 100.0, 'platform_fee' => round($price, 2), 'seller_amount' => 0.0];
 
         $purchase = TemplatePurchase::create([
             'customer_id' => $customerId,
