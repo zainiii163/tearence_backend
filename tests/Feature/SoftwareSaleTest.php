@@ -49,7 +49,7 @@ class SoftwareSaleTest extends TestCase
             'price' => 12,
             'currency' => 'USD',
             'template_type' => 'Vanilla JS',
-            'file_url' => '/templates/invoice-maker.zip',
+            'file_url' => '/templates/invoice-maker.html',
             'status' => 'active',
             'is_catalog' => false,
         ]);

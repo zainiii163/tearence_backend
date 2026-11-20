@@ -1,0 +1,20 @@
+<!doctype html>
+<!--
+MGNIT Customer Tracker
+Open this file in any web browser. No installation needed.
+Licence: single business or personal use. You may edit it for your own use but may not resell or redistribute it.
+--><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>MGNIT Customer Tracker</title>
+<style>body{font-family:system-ui,sans-serif;max-width:900px;margin:24px auto;padding:0 16px;color:#1e293b}h1{font-size:22px}form{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px;margin-bottom:14px}input,select{border:1px solid #cbd5e1;border-radius:6px;padding:8px;font:inherit}button{background:#1e3a5f;color:#fff;border:0;border-radius:6px;padding:8px 12px;font:inherit;cursor:pointer}table{width:100%;border-collapse:collapse}th,td{border-bottom:1px solid #e2e8f0;padding:7px;text-align:left;font-size:14px}.s{padding:2px 8px;border-radius:99px;background:#e2e8f0;font-size:12px}</style></head><body>
+<h1>Customer Tracker</h1><p>Keep your leads and customers in one list. Data is saved in this browser only.</p>
+<form id="f"><input id="name" placeholder="Name" required><input id="email" placeholder="Email"><input id="phone" placeholder="Phone"><select id="status"><option>Lead</option><option>Contacted</option><option>Customer</option><option>Lost</option></select><input id="note" placeholder="Note"><button>Add</button></form>
+<input id="q" placeholder="Search..." style="width:100%;box-sizing:border-box;margin-bottom:10px;border:1px solid #cbd5e1;border-radius:6px;padding:8px" oninput="draw()">
+<table><thead><tr><th>Name</th><th>Contact</th><th>Status</th><th>Note</th><th></th></tr></thead><tbody id="b"></tbody></table><p><button onclick="exp()">Export CSV</button></p>
+<script>
+var K='mgnit_customers',L=JSON.parse(localStorage.getItem(K)||'[]');
+function save(){localStorage.setItem(K,JSON.stringify(L));draw()}
+function esc(s){return String(s||'').replace(/[&<>"]/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]})}
+function draw(){var q=document.getElementById('q').value.toLowerCase();document.getElementById('b').innerHTML=L.map(function(c,i){return[c,i]}).filter(function(x){return JSON.stringify(x[0]).toLowerCase().indexOf(q)>-1}).map(function(x){var c=x[0],i=x[1];return'<tr><td>'+esc(c.name)+'</td><td>'+esc(c.email)+'<br>'+esc(c.phone)+'</td><td><span class="s">'+esc(c.status)+'</span></td><td>'+esc(c.note)+'</td><td><button onclick="L.splice('+i+',1);save()">Delete</button></td></tr>'}).join('')}
+document.getElementById('f').onsubmit=function(e){e.preventDefault();L.unshift({name:name.value,email:email.value,phone:phone.value,status:status.value,note:note.value});this.reset();save()};
+function exp(){var r=[['Name','Email','Phone','Status','Note']].concat(L.map(function(c){return[c.name,c.email,c.phone,c.status,c.note]}));var t=r.map(function(x){return x.map(function(v){return'"'+String(v||'').replace(/"/g,'""')+'"'}).join(',')}).join('\n');var a=document.createElement('a');a.href=URL.createObjectURL(new Blob([t],{type:'text/csv'}));a.download='customers.csv';a.click()}
+draw();
+</script><p style="font:12px system-ui;color:#64748b;text-align:center;margin-top:24px">Licence: single business or personal use. Not for resale or redistribution.</p></body></html>

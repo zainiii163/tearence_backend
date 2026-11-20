@@ -1,0 +1,15 @@
+<!doctype html>
+<!--
+MGNIT Slide Puzzle Game
+Open this file in any web browser. No installation needed.
+Licence: personal or single website use. You may edit it for your own use but may not resell or redistribute it.
+--><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>MGNIT Slide Puzzle</title>
+<style>body{font-family:system-ui,sans-serif;background:#0f172a;color:#fff;text-align:center;margin:0;padding:20px}#g{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;max-width:340px;margin:16px auto}.t{aspect-ratio:1;border-radius:10px;background:#38bdf8;color:#0f172a;font-size:26px;font-weight:800;display:flex;align-items:center;justify-content:center;cursor:pointer;user-select:none}.t.e{background:transparent;cursor:default}button{background:#facc15;color:#0f172a;border:0;border-radius:8px;padding:9px 16px;font:inherit;font-weight:700;cursor:pointer}</style></head><body>
+<h1>Slide Puzzle</h1><p>Put the numbers in order. Moves: <b id="mv">0</b></p><div id="g"></div><button onclick="shuffle()">Shuffle</button><p id="msg"></p>
+<script>
+var T,mv=0;function solved(){return T.every(function(v,i){return v===(i+1)%16})}
+function draw(){var g=document.getElementById('g');g.innerHTML='';T.forEach(function(v,i){var d=document.createElement('div');d.className='t'+(v?'':' e');d.textContent=v||'';d.onclick=function(){move(i)};g.appendChild(d)});document.getElementById('mv').textContent=mv}
+function move(i){var z=T.indexOf(0),r=Math.floor(i/4),c=i%4,zr=Math.floor(z/4),zc=z%4;if(Math.abs(r-zr)+Math.abs(c-zc)!==1)return;T[z]=T[i];T[i]=0;mv++;draw();document.getElementById('msg').textContent=solved()?'Solved in '+mv+' moves!':''}
+function shuffle(){T=[1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,0];mv=0;for(var k=0;k<300;k++){var z=T.indexOf(0),n=[];if(z%4>0)n.push(z-1);if(z%4<3)n.push(z+1);if(z>3)n.push(z-4);if(z<12)n.push(z+4);var j=n[Math.floor(Math.random()*n.length)];T[z]=T[j];T[j]=0}document.getElementById('msg').textContent='';draw()}
+shuffle();
+</script><p style="font:12px system-ui;color:#64748b;text-align:center;margin-top:24px">Licence: personal or single website use. Not for resale or redistribution.</p></body></html>

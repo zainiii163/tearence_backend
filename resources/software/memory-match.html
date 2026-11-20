@@ -1,0 +1,15 @@
+<!doctype html>
+<!--
+MGNIT Memory Match Game
+Open this file in any web browser. No installation needed.
+Licence: personal or single website use. You may edit it for your own use but may not resell or redistribute it.
+--><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>MGNIT Memory Match</title>
+<style>body{font-family:system-ui,sans-serif;background:#0f172a;color:#fff;text-align:center;margin:0;padding:20px}h1{margin:6px}#g{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;max-width:380px;margin:16px auto}.c{aspect-ratio:1;border-radius:12px;background:#1e3a5f;font-size:34px;display:flex;align-items:center;justify-content:center;cursor:pointer;user-select:none;transition:transform .2s}.c.o,.c.m{background:#fff;transform:rotateY(0)}.c.m{background:#16a34a}button{background:#38bdf8;color:#0f172a;border:0;border-radius:8px;padding:9px 16px;font:inherit;font-weight:700;cursor:pointer}</style></head><body>
+<h1>Memory Match</h1><p>Moves: <b id="mv">0</b> &nbsp; Best: <b id="best">-</b></p><div id="g"></div><button onclick="start()">New game</button><p id="msg"></p>
+<script>
+var E=['🚀','🎮','🧩','⭐','🔥','🎯','💎','🍀'],first=null,lock=false,moves=0,pairs=0,B=localStorage.getItem('mgnit_mm_best');
+if(B)document.getElementById('best').textContent=B;
+function start(){var d=E.concat(E).sort(function(){return Math.random()-.5}),g=document.getElementById('g');g.innerHTML='';moves=0;pairs=0;first=null;lock=false;document.getElementById('mv').textContent=0;document.getElementById('msg').textContent='';d.forEach(function(e){var c=document.createElement('div');c.className='c';c.dataset.e=e;c.onclick=function(){flip(c)};g.appendChild(c)})}
+function flip(c){if(lock||c.classList.contains('o')||c.classList.contains('m'))return;c.classList.add('o');c.textContent=c.dataset.e;if(!first){first=c;return}moves++;document.getElementById('mv').textContent=moves;if(first.dataset.e===c.dataset.e){first.classList.add('m');c.classList.add('m');first=null;if(++pairs===8){document.getElementById('msg').textContent='You won in '+moves+' moves!';if(!B||moves<+B){B=moves;localStorage.setItem('mgnit_mm_best',B);document.getElementById('best').textContent=B}}}else{lock=true;var a=first;first=null;setTimeout(function(){a.classList.remove('o');c.classList.remove('o');a.textContent='';c.textContent='';lock=false},700)}}
+start();
+</script><p style="font:12px system-ui;color:#64748b;text-align:center;margin-top:24px">Licence: personal or single website use. Not for resale or redistribution.</p></body></html>

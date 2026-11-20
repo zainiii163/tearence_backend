@@ -27,7 +27,7 @@ class SeedMgnitSoftwareCommand extends Command
                 'description' => 'Add your details, line items and tax, then print or save the invoice as a PDF. Works offline in any browser. Single business licence.',
                 'category_slug' => 'tools',
                 'price' => 12,
-                'file' => '/templates/invoice-maker.zip',
+                'file' => '/templates/invoice-maker.html',
             ],
             [
                 'slug' => 'mgnit-customer-tracker',
@@ -36,7 +36,7 @@ class SeedMgnitSoftwareCommand extends Command
                 'description' => 'A simple customer list with status (lead, contacted, customer, lost), notes, search and CSV export. Data stays in your own browser. Single business licence.',
                 'category_slug' => 'tools',
                 'price' => 15,
-                'file' => '/templates/customer-tracker.zip',
+                'file' => '/templates/customer-tracker.html',
             ],
         ],
         'MGNIT GAMING LTD' => [
@@ -47,7 +47,7 @@ class SeedMgnitSoftwareCommand extends Command
                 'description' => 'Flip cards and match the pairs in as few moves as you can. One HTML file you can add to your own website. Personal or single website licence.',
                 'category_slug' => 'javascript',
                 'price' => 10,
-                'file' => '/templates/memory-match.zip',
+                'file' => '/templates/memory-match.html',
             ],
             [
                 'slug' => 'mgnit-slide-puzzle',
@@ -56,7 +56,7 @@ class SeedMgnitSoftwareCommand extends Command
                 'description' => 'Shuffle and slide the numbered tiles into order. One HTML file with no libraries. Personal or single website licence.',
                 'category_slug' => 'javascript',
                 'price' => 12,
-                'file' => '/templates/slide-puzzle.zip',
+                'file' => '/templates/slide-puzzle.html',
             ],
         ],
     ];
@@ -83,6 +83,7 @@ class SeedMgnitSoftwareCommand extends Command
                     ['slug' => $p['slug']],
                     [
                         'user_id' => $business->customer_id,
+                        'seller_name' => $business->business_name,
                         'title' => $p['title'],
                         'blurb' => $p['blurb'],
                         'description' => $p['description'],

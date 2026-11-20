@@ -16,6 +16,7 @@ class BusinessTemplate extends Model
 
     protected $fillable = [
         'user_id',
+        'seller_name',
         'title',
         'slug',
         'blurb',
@@ -54,6 +55,9 @@ class BusinessTemplate extends Model
     /** Who is selling it: their business name when they have one. Platform templates have no seller. */
     public function getSellerNameAttribute(): ?string
     {
+        if (! empty($this->attributes['seller_name'])) {
+            return $this->attributes['seller_name'];
+        }
         if (! $this->user_id) {
             return null;
         }
