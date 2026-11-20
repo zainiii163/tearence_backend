@@ -19,5 +19,7 @@ return [
     */
     'category_fee_percent' => [
         'services' => (float) env('SERVICES_FEE_PERCENT', 10),
+        // Software sold in the Software & Code marketplace: 10% admin fee (Clive, Nov 2026).
+        'software' => (float) env('SOFTWARE_FEE_PERCENT', 10),
     ],
 ];

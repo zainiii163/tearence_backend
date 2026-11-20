@@ -637,7 +637,7 @@ class BusinessTemplateController extends Controller
         }
 
         $price = (float) $template->price;
-        $fee = PlatformFeeHelper::split($price);
+        $fee = PlatformFeeHelper::split($price, $template->vertical === 'software' ? 'software' : null);
 
         $purchase = TemplatePurchase::create([
             'customer_id' => $customerId,
@@ -723,7 +723,7 @@ class BusinessTemplateController extends Controller
             $purchase->id,
             $verified['payment_id'],
             Auth::id() ? (int) Auth::id() : null,
-            $purchase->seller_id ? (int) $purchase->seller_id : null,
+            optional($purchase->template)->user_id ? (int) $purchase->template->user_id : null,
             'USD',
             'Business template purchase'
         );
@@ -764,6 +764,8 @@ class BusinessTemplateController extends Controller
 
         $relative = ltrim(str_replace(['/templates/', 'templates/'], '', parse_url($path, PHP_URL_PATH) ?: $path), '/');
         $candidates = [
+            // Paid software files are kept outside the public folder so they can only be fetched with a token
+            resource_path('software/'.$relative),
             public_path('templates/'.$relative),
             public_path(ltrim($path, '/')),
             storage_path('app/public/'.ltrim($path, '/')),

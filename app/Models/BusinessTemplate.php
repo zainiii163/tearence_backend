@@ -49,7 +49,20 @@ class BusinessTemplate extends Model
         'sort_order' => 'integer',
     ];
 
-    protected $appends = ['display_price', 'is_premium_active'];
+    protected $appends = ['display_price', 'is_premium_active', 'seller_name'];
+
+    /** Who is selling it: their business name when they have one. Platform templates have no seller. */
+    public function getSellerNameAttribute(): ?string
+    {
+        if (! $this->user_id) {
+            return null;
+        }
+        try {
+            return \App\Models\CustomerBusiness::where('customer_id', $this->user_id)->orderBy('id')->value('business_name');
+        } catch (\Throwable $e) {
+            return null;
+        }
+    }
 
     public function user(): BelongsTo
     {
