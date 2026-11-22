@@ -39,6 +39,22 @@ class VisaScholarshipTest extends TestCase
         return ['Authorization' => 'Bearer '.JWTAuth::fromUser($c)];
     }
 
+    public function test_country_spaces_do_not_split_the_country_filter(): void
+    {
+        $viewer = $this->customer();
+        foreach ([' Iceland', 'Iceland ', 'Iceland'] as $i => $country) {
+            VisaScholarship::create([
+                'kind' => 'visa', 'title' => 'Iceland permit '.$i, 'country' => $country,
+                'description' => 'x', 'link_url' => 'https://example.com', 'status' => 'approved',
+            ]);
+        }
+
+        $res = $this->getJson('/api/v1/visas-scholarships?country=Iceland&per_page=48', $this->auth($viewer))->assertOk();
+
+        $this->assertSame(3, $res->json('country_counts.Iceland'));
+        $this->assertSame(['Iceland'], array_values(array_filter($res->json('countries'), fn ($c) => str_contains($c, 'Iceland'))));
+    }
+
     public function test_guests_cannot_view(): void
     {
         $this->getJson('/api/v1/visas-scholarships')->assertUnauthorized();
@@ -56,6 +72,7 @@ class VisaScholarshipTest extends TestCase
             'country' => 'United Kingdom',
             'description' => 'Fully funded master\'s study in the UK.',
             'link_url' => 'https://www.chevening.org/scholarships/',
+            'deadline' => now()->addMonths(2)->toDateString(),
         ], $this->auth($member))
             ->assertCreated()
             ->json('data.id');

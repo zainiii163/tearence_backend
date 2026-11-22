@@ -50,6 +50,17 @@ class VisaScholarship extends Model
         return $this->belongsTo(Customer::class, 'customer_id', 'customer_id');
     }
 
+    /** Stray spaces split one country into several filters (" Iceland" vs "Iceland"). */
+    public function setCountryAttribute($value): void
+    {
+        $this->attributes['country'] = is_string($value) ? trim(preg_replace('/\s+/', ' ', $value)) : $value;
+    }
+
+    public function setProviderAttribute($value): void
+    {
+        $this->attributes['provider'] = is_string($value) ? trim($value) : $value;
+    }
+
     public function getImageUrlAttribute(): ?string
     {
         return MediaUrlHelper::resolve($this->image);
