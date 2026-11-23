@@ -417,8 +417,12 @@ class CryptoPaymentController extends Controller
     {
         $secret = (string) config('crypto.nowpayments.ipn_secret');
         if ($secret === '') {
+            // Without a signing secret nothing can be trusted: refuse on the live site, as Stripe does.
             Log::warning('Crypto IPN received but NOWPAYMENTS_IPN_SECRET is empty');
-        } elseif ($secret !== '') {
+            if (app()->environment('production')) {
+                return response()->json(['success' => false, 'message' => 'Webhook not configured'], 503);
+            }
+        } else {
             $sig = (string) $request->header('x-nowpayments-sig', '');
             $raw = $request->getContent();
             $sorted = $request->all();
@@ -457,6 +461,13 @@ class CryptoPaymentController extends Controller
             ->first();
         $ledgerId = $row?->ledger_id
             ?: (Cache::get('crypto_np_map:'.$providerId) ?: 'NP-'.$providerId);
+
+        // Only payments for an invoice this site created can be completed by a notification.
+        if (! $row && ! is_array(Cache::get('crypto_invoice:'.$ledgerId))) {
+            Log::warning('Crypto IPN for an unknown payment ignored', ['payment_id' => $providerId]);
+
+            return response()->json(['success' => true, 'ignored' => true]);
+        }
 
         if ($row) {
             $row->raw_webhook_json = $payload;
@@ -505,16 +516,17 @@ class CryptoPaymentController extends Controller
         }
 
         $cached = Cache::get('crypto_invoice:'.$ledgerId) ?: [];
+        // The amount we invoiced wins over whatever the notification says it was.
         $amount = (float) (
-            $remote['price_amount']
-            ?? $cached['amount']
+            $cached['amount']
             ?? $row?->amount
+            ?? $remote['price_amount']
             ?? 0
         );
         $currency = strtoupper((string) (
-            $remote['price_currency']
-            ?? $cached['currency']
+            $cached['currency']
             ?? $row?->currency
+            ?? $remote['price_currency']
             ?? 'USD'
         ));
         $txHash = CryptoRails::extractTxHash($remote);
