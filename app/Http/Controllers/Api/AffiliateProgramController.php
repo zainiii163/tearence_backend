@@ -241,7 +241,7 @@ class AffiliateProgramController extends Controller
         $click = AffiliateClick::findOrFail($request->click_id);
 
         // Only the program's owner can report a sale, and only for a click on that program
-        if ($program->user_id !== Auth::id()) {
+        if ((int) $program->user_id !== (int) Auth::id()) {
             return response()->json(['success' => false, 'message' => 'Unauthorized'], 403);
         }
         if ((int) $click->affiliate_program_id !== (int) $program->id) {

@@ -3257,7 +3257,8 @@ Route::group([
 
         Route::get('/search', [FeaturedAdvertController::class, 'advancedSearch']);
 
-        Route::post('/upload-image', [FeaturedAdvertController::class, 'uploadImage']);
+        // Posting a featured advert needs a login, so uploading its picture does too
+        Route::post('/upload-image', [FeaturedAdvertController::class, 'uploadImage'])->middleware(['jwt.auth', 'throttle:30,1']);
 
         Route::get('/statistics', [FeaturedAdvertController::class, 'statistics']);
 

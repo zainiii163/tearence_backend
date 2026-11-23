@@ -159,7 +159,7 @@ class JobApplicationController extends Controller
             ], 404);
         }
 
-        $query = $job->applications()->with(['user', 'jobSeeker']);
+        $query = $job->applications()->with(['user:customer_id,first_name,last_name,avatar', 'jobSeeker']);
 
         // Status filter
         if ($request->status) {
@@ -186,7 +186,7 @@ class JobApplicationController extends Controller
      */
     public function index(Request $request): JsonResponse
     {
-        $query = JobApplication::with(['job', 'user', 'jobSeeker'])
+        $query = JobApplication::with(['job', 'user:customer_id,first_name,last_name,avatar', 'jobSeeker'])
                               ->whereHas('job', function ($q) {
                                   $q->where('user_id', Auth::id());
                               });
@@ -221,7 +221,7 @@ class JobApplicationController extends Controller
      */
     public function show($id): JsonResponse
     {
-        $application = JobApplication::with(['job', 'user', 'jobSeeker'])
+        $application = JobApplication::with(['job', 'user:customer_id,first_name,last_name,avatar', 'jobSeeker'])
                                     ->find($id);
 
         if (!$application) {
@@ -235,7 +235,7 @@ class JobApplicationController extends Controller
         }
 
         // Check if user owns the job or is the applicant
-        if ($application->job->user_id !== Auth::id() && $application->user_id !== Auth::id()) {
+        if ((int) $application->job->user_id !== (int) Auth::id() && (int) $application->user_id !== (int) Auth::id()) {
             return response()->json([
                 'success' => false,
                 'error' => [
@@ -246,7 +246,7 @@ class JobApplicationController extends Controller
         }
 
         // Mark as viewed if employer is viewing
-        if ($application->job->user_id === Auth::id() && $application->isSubmitted()) {
+        if ((int) $application->job->user_id === (int) Auth::id() && $application->isSubmitted()) {
             $application->markAsViewed();
         }
 
@@ -274,7 +274,7 @@ class JobApplicationController extends Controller
         }
 
         // Check if user owns the job
-        if ($application->job->user_id !== Auth::id()) {
+        if ((int) $application->job->user_id !== (int) Auth::id()) {
             return response()->json([
                 'success' => false,
                 'error' => [
