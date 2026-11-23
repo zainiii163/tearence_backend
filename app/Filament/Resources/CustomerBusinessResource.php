@@ -231,9 +231,20 @@ class CustomerBusinessResource extends Resource
                             ->label('Highlights')
                             ->placeholder('Add highlight')
                             ->columnSpanFull(),
-                        Forms\Components\TagsInput::make('category_profile.services')
-                            ->label('Services offered')
-                            ->helperText('Automotive, beauty, pets, etc.')
+                        Forms\Components\Repeater::make('category_profile.service_items')
+                            ->label('Services')
+                            ->helperText('Shown in the Services dropdown on the left of the business page. Add a title, a short description and an image for each service.')
+                            ->schema([
+                                Forms\Components\TextInput::make('title')->required()->maxLength(120),
+                                Forms\Components\Textarea::make('description')->rows(3)->maxLength(1000),
+                                Forms\Components\FileUpload::make('image')
+                                    ->image()
+                                    ->directory('business/services')
+                                    ->maxSize(5120),
+                            ])
+                            ->columns(1)
+                            ->defaultItems(0)
+                            ->collapsible()
                             ->columnSpanFull(),
                         Forms\Components\TagsInput::make('category_profile.cuisine')
                             ->label('Cuisine (restaurants)')
@@ -308,11 +319,12 @@ class CustomerBusinessResource extends Resource
                             ->directory('business')
                             ->maxSize(2048)
                             ->helperText('Upload business logo (max 2MB)'),
-                        Forms\Components\TextInput::make('cover_image')
-                            ->label('Cover image URL')
-                            ->url()
-                            ->maxLength(500)
-                            ->helperText('Optional full URL for cover photo'),
+                        Forms\Components\FileUpload::make('cover_image')
+                            ->label('Cover / background image')
+                            ->image()
+                            ->directory('business/covers')
+                            ->maxSize(5120)
+                            ->helperText('Wide picture shown across the top of the business page (max 5MB)'),
                     ]),
             ]);
     }

@@ -898,10 +898,20 @@ class BusinessController extends APIController
             $imageName = $this->fileUpload->uploadFile($request->business_logo, $this->folder);
         }
 
+        // Cover / background image of the business page
+        $coverName = '';
+        if ($request->hasFile('business_cover') && $request->file('business_cover')->isValid()) {
+            $request->validate(['business_cover' => 'image|max:5120']);
+            $coverName = $this->fileUpload->uploadFile($request->file('business_cover'), 'business/covers');
+        }
+
         try {
             DB::beginTransaction();
             if ($imageName != "") {
                 $query->business_logo = $imageName;
+            }
+            if ($coverName != '') {
+                $query->cover_image = $coverName;
             }
             $query->business_name = $request->business_name;
             $query->business_description = $request->business_description;
@@ -1615,6 +1625,23 @@ class BusinessController extends APIController
      * Merge category_profile JSON so partial form updates do not wipe careers, social_links, etc.
      * List-like keys from the request fully replace the previous list.
      */
+    /** Upload one image for a service on the owner's business page; returns the stored path. */
+    public function uploadServiceImage(Request $request, $id)
+    {
+        $business = CustomerBusiness::find($id);
+        if (! $business || (int) $business->customer_id !== (int) \Illuminate\Support\Facades\Auth::id()) {
+            return $this->errorResponse('Unauthorized', Response::HTTP_FORBIDDEN);
+        }
+
+        $request->validate(['image' => 'required|image|max:5120']);
+        $path = $this->fileUpload->uploadFile($request->file('image'), 'business/services');
+
+        return $this->successResponse([
+            'path' => $path,
+            'url' => \App\Helpers\MediaUrlHelper::resolve($path),
+        ], '', Response::HTTP_OK);
+    }
+
     protected function mergeCategoryProfile($existing, $incoming): ?array
     {
         if (is_string($incoming)) {
@@ -1628,7 +1655,7 @@ class BusinessController extends APIController
         $base = is_array($existing) ? $existing : [];
         $merged = array_replace_recursive($base, $incoming);
 
-        foreach (['social_links', 'booking_slots', 'services', 'careers', 'makes_serviced', 'highlights'] as $listKey) {
+        foreach (['social_links', 'booking_slots', 'services', 'service_items', 'careers', 'makes_serviced', 'highlights'] as $listKey) {
             if (array_key_exists($listKey, $incoming)) {
                 $merged[$listKey] = $incoming[$listKey];
             }

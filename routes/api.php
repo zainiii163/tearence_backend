@@ -750,6 +750,8 @@ Route::group([
 
         Route::post('/staff-invites/accept', [BusinessController::class, 'acceptStaffInvite']);
 
+        Route::post('/{id}/service-image', [BusinessController::class, 'uploadServiceImage']);
+
         Route::get('/{id}/members', [BusinessController::class, 'members']);
 
         Route::post('/{id}/members', [BusinessController::class, 'addMember']);
