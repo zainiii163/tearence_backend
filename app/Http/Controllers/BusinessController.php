@@ -1655,7 +1655,7 @@ class BusinessController extends APIController
         $base = is_array($existing) ? $existing : [];
         $merged = array_replace_recursive($base, $incoming);
 
-        foreach (['social_links', 'booking_slots', 'services', 'service_items', 'promotions', 'careers', 'makes_serviced', 'highlights'] as $listKey) {
+        foreach (['social_links', 'booking_slots', 'services', 'service_items', 'careers', 'makes_serviced', 'highlights'] as $listKey) {
             if (array_key_exists($listKey, $incoming)) {
                 $merged[$listKey] = $incoming[$listKey];
             }
