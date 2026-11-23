@@ -455,6 +455,8 @@ class SponsoredAdvertController extends Controller
         $data = $request->except([
             'main_image', 'additional_images', 'logo',
             'is_active', 'payment_status', 'sponsorship_price', 'sponsorship_start_date', 'sponsorship_end_date', 'verified_seller',
+            'is_featured', 'sponsorship_tier', 'payment_transaction_id', 'views_count', 'saves_count', 'inquiries_count',
+            'rating', 'rating_count', 'sort_order', 'created_by', 'updated_by', 'user_id', 'slug',
         ]);
 
         // Update slug if title changed

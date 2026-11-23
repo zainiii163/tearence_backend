@@ -399,7 +399,11 @@ class EventsVenuesController extends Controller
             ], 422);
         }
 
-        $data = $request->all();
+        // Members edit content only: status, verification, promotion, expiry, counters and ownership stay with the platform
+        $data = $request->except([
+            'status', 'is_verified', 'is_active', 'promotion_tier', 'promotion_price', 'promotion_start', 'promotion_expires',
+            'expires_at', 'expired_at', 'views_count', 'saves_count', 'enquiries_count', 'user_id', 'sync_source_type', 'sync_source_id', 'slug',
+        ]);
 
         // Handle main image upload
         if ($request->hasFile('main_image')) {
