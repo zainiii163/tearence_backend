@@ -551,17 +551,19 @@ class CustomerController extends APIController
                 }
             }
 
-            // Admin management fields used by the Super Admin dashboard.
-            if (Schema::hasColumn('customer', 'role') && $request->filled('role')) {
+            // Admin management fields used by the Super Admin dashboard. Members editing their own
+            // account must never be able to grant themselves a role or change their account status.
+            $isAdmin = $this->isAdminRequest();
+            if ($isAdmin && Schema::hasColumn('customer', 'role') && $request->filled('role')) {
                 $customer->role = strtolower((string) $request->input('role'));
             }
-            if (Schema::hasColumn('customer', 'is_super_admin') && $request->has('is_super_admin')) {
+            if ($isAdmin && Schema::hasColumn('customer', 'is_super_admin') && $request->has('is_super_admin')) {
                 $customer->is_super_admin = (bool) $request->boolean('is_super_admin');
             }
-            if (Schema::hasColumn('customer', 'status') && $request->filled('status')) {
+            if ($isAdmin && Schema::hasColumn('customer', 'status') && $request->filled('status')) {
                 $customer->status = strtolower((string) $request->input('status'));
             }
-            if ($this->isAdminRequest() && Schema::hasColumn('customer', 'user_type') && $request->filled('user_type')) {
+            if ($isAdmin && Schema::hasColumn('customer', 'user_type') && $request->filled('user_type')) {
                 $customer->user_type = strtolower((string) $request->input('user_type'));
             }
 
