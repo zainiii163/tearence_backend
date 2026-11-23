@@ -87,11 +87,14 @@ class BusinessServicesTest extends TestCase
             'business_cover' => UploadedFile::fake()->image('cover.jpg', 1200, 400),
             'category_profile' => json_encode(['service_items' => [
                 ['title' => 'Free online games', 'description' => 'Play free games.', 'image' => 'business/services/a.jpg'],
+            ], 'promotions' => [
+                ['title' => 'Half price game development', 'description' => 'Limited offer.', 'valid_until' => '2027-01-31'],
             ]]),
         ], $this->auth($owner))->assertOk();
 
         $biz->refresh();
         $this->assertStringStartsWith('business/covers/', $biz->cover_image);
         $this->assertSame('Free online games', $biz->category_profile['service_items'][0]['title']);
+        $this->assertSame('Half price game development', $biz->category_profile['promotions'][0]['title']);
     }
 }
