@@ -1594,11 +1594,10 @@ Route::group([
 
         Route::post('/{program}/track-click', [AffiliateProgramController::class, 'trackClick']);
 
-        Route::post('/record-conversion', [AffiliateProgramController::class, 'recordConversion']);
-
-
-
         Route::group(['middleware' => 'jwt.auth'], function () {
+
+            // Only the program owner reports sales for their own program
+            Route::post('/record-conversion', [AffiliateProgramController::class, 'recordConversion']);
 
             Route::post('/', [AffiliateProgramController::class, 'store'])->middleware('verified.to.post');
 

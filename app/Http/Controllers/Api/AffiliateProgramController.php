@@ -240,6 +240,25 @@ class AffiliateProgramController extends Controller
         $program = AffiliateProgram::findOrFail($request->program_id);
         $click = AffiliateClick::findOrFail($request->click_id);
 
+        // Only the program's owner can report a sale, and only for a click on that program
+        if ($program->user_id !== Auth::id()) {
+            return response()->json(['success' => false, 'message' => 'Unauthorized'], 403);
+        }
+        if ((int) $click->affiliate_program_id !== (int) $program->id) {
+            return response()->json(['success' => false, 'message' => 'Click does not belong to this program'], 422);
+        }
+
+        // The same sale is never counted twice
+        if ($request->filled('transaction_id')
+            && AffiliateConversion::where('affiliate_program_id', $program->id)
+                ->where('transaction_id', $request->transaction_id)->exists()) {
+            return response()->json(['success' => false, 'message' => 'This transaction was already recorded'], 422);
+        }
+        if (AffiliateConversion::where('click_id', $click->id)
+            ->where('conversion_type', $request->conversion_type)->exists()) {
+            return response()->json(['success' => false, 'message' => 'This click already has a conversion'], 422);
+        }
+
         // Calculate commission
         $commissionRate = $program->commission_rate ?? 0;
         $commissionAmount = ($request->amount * $commissionRate) / 100;
