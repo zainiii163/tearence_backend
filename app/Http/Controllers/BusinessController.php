@@ -888,6 +888,9 @@ class BusinessController extends APIController
         if (is_null($query)) {
             return $this->errorResponse('Data not found.', Response::HTTP_NOT_FOUND);
         }
+        if (! $this->canManageBusiness($query)) {
+            return $this->errorResponse('You can only change your own business.', Response::HTTP_FORBIDDEN);
+        }
 
         // upload business_logo if provided
         $imageName = "";
@@ -1013,6 +1016,9 @@ class BusinessController extends APIController
         $query = CustomerBusiness::find($id);
         if (is_null($query)) {
             return $this->errorResponse('Data not found.', Response::HTTP_NOT_FOUND);
+        }
+        if (! $this->canManageBusiness($query)) {
+            return $this->errorResponse('You can only delete your own business.', Response::HTTP_FORBIDDEN);
         }
         $query->delete();
         
@@ -1625,6 +1631,18 @@ class BusinessController extends APIController
      * Merge category_profile JSON so partial form updates do not wipe careers, social_links, etc.
      * List-like keys from the request fully replace the previous list.
      */
+    /** Only the business owner, or a platform admin, can change or delete a business page. */
+    protected function canManageBusiness(CustomerBusiness $business): bool
+    {
+        $user = auth('api')->user();
+        if (! $user) {
+            return false;
+        }
+
+        return (int) $business->customer_id === (int) $user->customer_id
+            || (method_exists($user, 'isAdmin') && $user->isAdmin());
+    }
+
     /** Upload one image for a service on the owner's business page; returns the stored path. */
     public function uploadServiceImage(Request $request, $id)
     {

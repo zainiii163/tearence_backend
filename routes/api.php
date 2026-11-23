@@ -690,11 +690,11 @@ Route::group([
 
         Route::get('/{id}', [ListingPackageController::class, 'show']);
 
-        Route::post('/', [ListingPackageController::class, 'store']);
+        Route::post('/', [ListingPackageController::class, 'store'])->middleware(['jwt.auth', 'admin']);
 
-        Route::put('/{id}', [ListingPackageController::class, 'update']);
+        Route::put('/{id}', [ListingPackageController::class, 'update'])->middleware(['jwt.auth', 'admin']);
 
-        Route::delete('/{id}', [ListingPackageController::class, 'destroy']);
+        Route::delete('/{id}', [ListingPackageController::class, 'destroy'])->middleware(['jwt.auth', 'admin']);
 
     });
 
@@ -722,11 +722,11 @@ Route::group([
 
         Route::get('/{id}', [LocationController::class, 'show']);
 
-        Route::post('/', [LocationController::class, 'store']);
+        Route::post('/', [LocationController::class, 'store'])->middleware(['jwt.auth', 'admin']);
 
-        Route::put('/{id}', [LocationController::class, 'update']);
+        Route::put('/{id}', [LocationController::class, 'update'])->middleware(['jwt.auth', 'admin']);
 
-        Route::delete('/{id}', [LocationController::class, 'destroy']);
+        Route::delete('/{id}', [LocationController::class, 'destroy'])->middleware(['jwt.auth', 'admin']);
 
     });
 
@@ -819,9 +819,9 @@ Route::group([
 
         Route::post('/', [CampaignController::class, 'store'])->middleware('verified.to.post');
 
-        Route::put('/{id}', [CampaignController::class, 'update']);
+        Route::put('/{id}', [CampaignController::class, 'update'])->middleware(['jwt.auth', 'admin']);
 
-        Route::delete('/{id}', [CampaignController::class, 'destroy']);
+        Route::delete('/{id}', [CampaignController::class, 'destroy'])->middleware(['jwt.auth', 'admin']);
 
     });
 
@@ -837,9 +837,9 @@ Route::group([
 
         Route::post('/', [DonorController::class, 'store']);
 
-        Route::put('/{id}', [DonorController::class, 'update']);
+        Route::put('/{id}', [DonorController::class, 'update'])->middleware(['jwt.auth', 'admin']);
 
-        Route::delete('/{id}', [DonorController::class, 'destroy']);
+        Route::delete('/{id}', [DonorController::class, 'destroy'])->middleware(['jwt.auth', 'admin']);
 
     });
 
@@ -853,11 +853,11 @@ Route::group([
 
         Route::get('/{slug}', [BlogController::class, 'show']);
 
-        Route::post('/', [BlogController::class, 'store']);
+        Route::post('/', [BlogController::class, 'store'])->middleware(['jwt.auth', 'admin']);
 
-        Route::put('/{id}', [BlogController::class, 'update']);
+        Route::put('/{id}', [BlogController::class, 'update'])->middleware(['jwt.auth', 'admin']);
 
-        Route::delete('/{id}', [BlogController::class, 'destroy']);
+        Route::delete('/{id}', [BlogController::class, 'destroy'])->middleware(['jwt.auth', 'admin']);
 
     });
 
@@ -1071,11 +1071,11 @@ Route::group([
 
         Route::get('/', [AdPricingPlanController::class, 'index']);
 
-        Route::post('/', [AdPricingPlanController::class, 'store']);
+        Route::post('/', [AdPricingPlanController::class, 'store'])->middleware('admin');
 
-        Route::put('/{id}', [AdPricingPlanController::class, 'update']);
+        Route::put('/{id}', [AdPricingPlanController::class, 'update'])->middleware('admin');
 
-        Route::delete('/{id}', [AdPricingPlanController::class, 'destroy']);
+        Route::delete('/{id}', [AdPricingPlanController::class, 'destroy'])->middleware('admin');
 
     });
 
@@ -1572,7 +1572,7 @@ Route::group([
 
         Route::post('/avatar', [FileUploadController::class, 'uploadAvatar']);
 
-        Route::delete('/{fileId}', [FileUploadController::class, 'delete']);
+        Route::delete('/{fileId}', [FileUploadController::class, 'delete'])->middleware('admin');
 
         Route::get('/{fileId}', [FileUploadController::class, 'getFileInfo']);
 
@@ -2213,11 +2213,11 @@ Route::group([
 
         Route::group(['middleware' => 'jwt.auth'], function () {
 
-            Route::post('/', [ResortsTravelCategoryController::class, 'store']);
+            Route::post('/', [ResortsTravelCategoryController::class, 'store'])->middleware('admin');
 
-            Route::put('/{id}', [ResortsTravelCategoryController::class, 'update']);
+            Route::put('/{id}', [ResortsTravelCategoryController::class, 'update'])->middleware('admin');
 
-            Route::delete('/{id}', [ResortsTravelCategoryController::class, 'destroy']);
+            Route::delete('/{id}', [ResortsTravelCategoryController::class, 'destroy'])->middleware('admin');
 
         });
 
@@ -2312,7 +2312,7 @@ Route::group([
 
         Route::post('/video-banner', [BannerUploadController::class, 'uploadVideoBanner']);
 
-        Route::delete('/file', [BannerUploadController::class, 'deleteFile']);
+        Route::delete('/file', [BannerUploadController::class, 'deleteFile'])->middleware('admin');
 
     });
 
@@ -2456,11 +2456,11 @@ Route::group([
 
         Route::group(['middleware' => 'jwt.auth'], function () {
 
-            Route::post('/', [PromotedAdvertCategoryController::class, 'store']);
+            Route::post('/', [PromotedAdvertCategoryController::class, 'store'])->middleware('admin');
 
-            Route::put('/{id}', [PromotedAdvertCategoryController::class, 'update']);
+            Route::put('/{id}', [PromotedAdvertCategoryController::class, 'update'])->middleware('admin');
 
-            Route::delete('/{id}', [PromotedAdvertCategoryController::class, 'destroy']);
+            Route::delete('/{id}', [PromotedAdvertCategoryController::class, 'destroy'])->middleware('admin');
 
         });
 
@@ -2748,11 +2748,11 @@ Route::group([
 
         Route::group(['middleware' => 'jwt.auth'], function () {
 
-            Route::post('/', [BuySellCategoryController::class, 'store']);
+            Route::post('/', [BuySellCategoryController::class, 'store'])->middleware('admin');
 
-            Route::put('/{id}', [BuySellCategoryController::class, 'update']);
+            Route::put('/{id}', [BuySellCategoryController::class, 'update'])->middleware('admin');
 
-            Route::delete('/{id}', [BuySellCategoryController::class, 'destroy']);
+            Route::delete('/{id}', [BuySellCategoryController::class, 'destroy'])->middleware('admin');
 
         });
 
@@ -2834,7 +2834,7 @@ Route::group([
 
         Route::post('/video', [BuySellUploadController::class, 'uploadVideo']);
 
-        Route::delete('/file', [BuySellUploadController::class, 'deleteFile']);
+        Route::delete('/file', [BuySellUploadController::class, 'deleteFile'])->middleware('admin');
 
     });
 
@@ -2864,9 +2864,9 @@ Route::group([
 
             Route::post('/', [AuthorController::class, 'store'])->middleware('verified.to.post');
 
-            Route::put('/{id}', [AuthorController::class, 'update']);
+            Route::put('/{id}', [AuthorController::class, 'update'])->middleware('admin');
 
-            Route::delete('/{id}', [AuthorController::class, 'destroy']);
+            Route::delete('/{id}', [AuthorController::class, 'destroy'])->middleware('admin');
 
         });
 
@@ -2985,13 +2985,13 @@ Route::group([
 
         Route::group(['middleware' => 'jwt.auth'], function () {
 
-            Route::post('/', [VehicleCategoryController::class, 'store']);
+            Route::post('/', [VehicleCategoryController::class, 'store'])->middleware('admin');
 
-            Route::put('/{id}', [VehicleCategoryController::class, 'update']);
+            Route::put('/{id}', [VehicleCategoryController::class, 'update'])->middleware('admin');
 
-            Route::delete('/{id}', [VehicleCategoryController::class, 'destroy']);
+            Route::delete('/{id}', [VehicleCategoryController::class, 'destroy'])->middleware('admin');
 
-            Route::post('/{id}/toggle-status', [VehicleCategoryController::class, 'toggleStatus']);
+            Route::post('/{id}/toggle-status', [VehicleCategoryController::class, 'toggleStatus'])->middleware('admin');
 
         });
 
@@ -3022,11 +3022,11 @@ Route::group([
 
         Route::group(['middleware' => 'jwt.auth'], function () {
 
-            Route::post('/', [JobCategoryController::class, 'store']);
+            Route::post('/', [JobCategoryController::class, 'store'])->middleware('admin');
 
-            Route::put('/{id}', [JobCategoryController::class, 'update']);
+            Route::put('/{id}', [JobCategoryController::class, 'update'])->middleware('admin');
 
-            Route::delete('/{id}', [JobCategoryController::class, 'destroy']);
+            Route::delete('/{id}', [JobCategoryController::class, 'destroy'])->middleware('admin');
 
         });
 
