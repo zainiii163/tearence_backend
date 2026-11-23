@@ -266,7 +266,8 @@ class JobSeekerController extends Controller
             'additional_links' => 'nullable|array',
         ]);
 
-        $seeker->update($request->all());
+        // Members edit their own profile content; featuring, counters and ownership stay with the platform
+        $seeker->update($request->except(['user_id', 'is_featured', 'views_count']));
 
         return response()->json([
             'success' => true,

@@ -582,7 +582,12 @@ class JobController extends Controller
             }
         }
 
-        $job->update($request->all());
+        // Employers edit the vacancy content; verification, promotion, status, expiry, counters and ownership stay with the platform
+        $job->update($request->except([
+            'user_id', 'status', 'is_active', 'verified_employer', 'is_verified_employer', 'is_featured', 'is_sponsored', 'is_promoted',
+            'featured_until', 'sponsored_until', 'promoted_until', 'promotion_type', 'promotion_expires_at',
+            'expires_at', 'expired_at', 'views', 'views_count', 'slug',
+        ]));
 
         return response()->json([
             'success' => true,
