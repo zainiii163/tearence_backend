@@ -389,6 +389,23 @@ class BannerAdController extends Controller
         ]);
     }
 
+    /** The advertiser who created the banner ad, or an admin / staff member with listing rights, may change it. */
+    private function canManageBannerAd(BannerAd $bannerAd, $user): bool
+    {
+        if ($user === null) {
+            return false;
+        }
+        $id = $user->customer_id ?? $user->user_id ?? null;
+        if ($id !== null && (int) $bannerAd->user_id === (int) $id) {
+            return true;
+        }
+        if (method_exists($user, 'isAdmin') && $user->isAdmin()) {
+            return true;
+        }
+
+        return method_exists($user, 'hasPermission') && $user->hasPermission('manage_listings');
+    }
+
     /**
      * Update the specified banner ad.
      */
@@ -399,7 +416,7 @@ class BannerAdController extends Controller
         // Check if user owns this banner or is admin
         if (Auth::guard('api')->check()) {
             $user = Auth::guard('api')->user();
-            if ($bannerAd->user_id !== $user->user_id && !$user->hasPermission('manage_listings')) {
+            if (! $this->canManageBannerAd($bannerAd, $user)) {
                 return response()->json([
                     'success' => false,
                     'message' => 'Unauthorized to update this banner ad'
@@ -449,7 +466,11 @@ class BannerAdController extends Controller
         }
 
         try {
-            $bannerAd->update($request->all());
+            // Advertisers edit the content; promotion, verification, status, approval, counters and ownership stay with the platform
+            $bannerAd->update($request->except([
+                'user_id', 'status', 'is_active', 'is_verified_business', 'approved_at', 'views_count', 'slug',
+                'promotion_tier', 'promotion_price', 'promotion_start', 'promotion_end',
+            ]));
 
             // Update category banner count if category changed
             if ($request->has('banner_category_id') && $request->banner_category_id != $bannerAd->getOriginal('banner_category_id')) {
@@ -485,7 +506,7 @@ class BannerAdController extends Controller
         // Check if user owns this banner or is admin
         if (Auth::guard('api')->check()) {
             $user = Auth::guard('api')->user();
-            if ($bannerAd->user_id !== $user->user_id && !$user->hasPermission('manage_listings')) {
+            if (! $this->canManageBannerAd($bannerAd, $user)) {
                 return response()->json([
                     'success' => false,
                     'message' => 'Unauthorized to delete this banner ad'
