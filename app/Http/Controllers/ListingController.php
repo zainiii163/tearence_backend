@@ -1500,7 +1500,7 @@ class ListingController extends APIController
         $query = new Listing();
         
         // Get customer_id from authenticated user (route requires auth:api middleware)
-        $user = auth()->user();
+        $user = auth('api')->user();
         if (!$user) {
             return response()->json([
                 'success' => false,
