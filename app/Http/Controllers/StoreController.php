@@ -11,9 +11,12 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Support\Str;
+use App\Http\Controllers\Concerns\ChecksResourceOwner;
 
 class StoreController extends APIController
 {
+    use ChecksResourceOwner;
+
     protected $folder;
     protected $fileUpload;
     public function __construct()
@@ -499,6 +502,9 @@ class StoreController extends APIController
         if (is_null($query)) {
             return $this->errorResponse('Data not found.', Response::HTTP_NOT_FOUND);
         }
+        if (! $this->ownsOrIsAdmin($query->customer_id)) {
+            return $this->errorResponse('You do not have permission to change this record.', Response::HTTP_FORBIDDEN);
+        }
 
         // upload the store logo & banner
         $logoName = "";
@@ -546,10 +552,15 @@ class StoreController extends APIController
             if ($request->has('website')) {
                 $query->website = $request->input('website');
             }
-            if ($request->has('is_featured')) {
-                $query->is_featured = (bool) $request->boolean('is_featured');
+            // Featuring and status are platform decisions; owners keep whatever the store already has
+            if ($this->isAdminCaller()) {
+                if ($request->has('is_featured')) {
+                    $query->is_featured = (bool) $request->boolean('is_featured');
+                }
+                $query->status = $request->input('status', $query->status ?: 'active');
+            } else {
+                $query->status = $query->status ?: 'active';
             }
-            $query->status = $request->input('status', 'active');
             $query->updated_at = date("Y-m-d H:i:s");
             $query->save();
 
@@ -617,6 +628,9 @@ class StoreController extends APIController
         $query = CustomerStore::find($id);
         if (is_null($query)) {
             return $this->errorResponse('Data not found.', Response::HTTP_NOT_FOUND);
+        }
+        if (! $this->ownsOrIsAdmin($query->customer_id)) {
+            return $this->errorResponse('You do not have permission to change this record.', Response::HTTP_FORBIDDEN);
         }
         $query->delete();
         

@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Helpers\FileUploadHelper;
 use App\Http\Controllers\Concerns\VerifiesClientPayments;
+use App\Http\Controllers\Concerns\ChecksResourceOwner;
 use App\Models\Banner;
 use App\Models\CustomerBusiness;
 use App\Models\AdPricingPlan;
@@ -16,6 +17,8 @@ use Illuminate\Support\Facades\Validator;
 
 class BannerController extends APIController
 {
+    use ChecksResourceOwner;
+
     use VerifiesClientPayments;
 
     protected $folder;
@@ -535,6 +538,9 @@ class BannerController extends APIController
         if (is_null($query)) {
             return $this->errorResponse('Data not found.', Response::HTTP_NOT_FOUND);
         }
+        if (! $this->ownsOrIsAdmin($query->user_id ?? $query->created_by)) {
+            return $this->errorResponse('You do not have permission to change this record.', Response::HTTP_FORBIDDEN);
+        }
 
         // upload the img
         $imageName = "";
@@ -632,6 +638,9 @@ class BannerController extends APIController
         $query = Banner::find($id);
         if (is_null($query)) {
             return $this->errorResponse('Data not found.', Response::HTTP_NOT_FOUND);
+        }
+        if (! $this->ownsOrIsAdmin($query->user_id ?? $query->created_by)) {
+            return $this->errorResponse('You do not have permission to change this record.', Response::HTTP_FORBIDDEN);
         }
         $query->delete();
         

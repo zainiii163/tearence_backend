@@ -17,6 +17,7 @@ use App\Models\Package;
 use App\Services\ReferralService;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
+use App\Http\Controllers\Concerns\ChecksResourceOwner;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Facades\Validator;
@@ -24,6 +25,8 @@ use Illuminate\Support\Str;
 
 class ListingController extends APIController
 {
+    use ChecksResourceOwner;
+
     use VerifiesClientPayments;
     use RecordsCategoryMoneyFlow;
     /**
@@ -920,6 +923,9 @@ class ListingController extends APIController
         if (!$listing) {
             return $this->errorResponse('Listing not found', Response::HTTP_NOT_FOUND);
         }
+        if (! $this->ownsOrIsAdmin($listing->customer_id)) {
+            return $this->errorResponse('You do not have permission to change this record.', Response::HTTP_FORBIDDEN);
+        }
 
         // Validate the provided data
         // $validator = Validator::make($request->all(), [
@@ -1062,9 +1068,12 @@ class ListingController extends APIController
      */
     public function destroy($id)
     {
-        $query = Listing::where('id', $id)->first();
+        $query = Listing::find($id);
         if (is_null($query)) {
             return $this->errorResponse('Data not found.', Response::HTTP_NOT_FOUND);
+        }
+        if (! $this->ownsOrIsAdmin($query->customer_id)) {
+            return $this->errorResponse('You do not have permission to change this record.', Response::HTTP_FORBIDDEN);
         }
         $query->delete();
 

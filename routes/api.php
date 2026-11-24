@@ -622,11 +622,12 @@ Route::group([
 
         Route::get('/{id}', [CategoryController::class, 'show']);
 
-        Route::post('/', [CategoryController::class, 'store']);
+        // Category changes are for administrators only
+        Route::post('/', [CategoryController::class, 'store'])->middleware(['jwt.auth', 'admin']);
 
-        Route::put('/{id}', [CategoryController::class, 'update']);
+        Route::put('/{id}', [CategoryController::class, 'update'])->middleware(['jwt.auth', 'admin']);
 
-        Route::delete('/{id}', [CategoryController::class, 'destroy']);
+        Route::delete('/{id}', [CategoryController::class, 'destroy'])->middleware(['jwt.auth', 'admin']);
 
     });
 
