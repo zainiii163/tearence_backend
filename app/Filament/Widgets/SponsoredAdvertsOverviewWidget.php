@@ -23,13 +23,14 @@ class SponsoredAdvertsOverviewWidget extends BaseWidget
     protected function getStats(): array
     {
         $totalAdverts = SponsoredAdvert::count();
-        $pendingApproval = SponsoredAdvert::where('status', 'pending')->count();
-        $activeAdverts = SponsoredAdvert::query()
+        // "status" is a computed value on the model (active, pending, paused), not a column: derive it from the real columns
+        $pendingApproval = SponsoredAdvert::query()
+            ->where('is_active', false)
             ->where(function ($q) {
-                $q->where('status', 'approved')->orWhereNull('status');
+                $q->where('payment_status', 'pending')->orWhereNull('payment_status');
             })
-            ->where('is_active', true)
             ->count();
+        $activeAdverts = SponsoredAdvert::where('is_active', true)->count();
 
         $totalViews = (int) SponsoredAdvert::sum('views_count');
         $countries = SponsoredAdvert::query()
@@ -46,9 +47,9 @@ class SponsoredAdvertsOverviewWidget extends BaseWidget
         }
 
         $revenueThisMonth = (float) SponsoredAdvert::where('payment_status', 'paid')
-            ->whereMonth('paid_at', now()->month)
-            ->whereYear('paid_at', now()->year)
-            ->sum(DB::raw('COALESCE(tier_price, sponsorship_price, 0)'));
+            ->whereRaw('MONTH(COALESCE(sponsorship_start_date, created_at)) = ?', [now()->month])
+            ->whereRaw('YEAR(COALESCE(sponsorship_start_date, created_at)) = ?', [now()->year])
+            ->sum(DB::raw('COALESCE(sponsorship_price, 0)'));
 
         $siteFeedTotal = 0;
         try {
