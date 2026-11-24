@@ -17,7 +17,7 @@ class PromotedAdvertsOverviewWidget extends BaseWidget
 
     protected static bool $isDiscovered = false;
 
-    protected static ?string $pollingInterval = '60s';
+    protected static ?string $pollingInterval = '300s';
 
     protected function getStats(): array
     {

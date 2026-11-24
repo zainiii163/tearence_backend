@@ -14,7 +14,7 @@ class AffiliateOverviewWidget extends BaseWidget
 {
     protected static ?int $sort = 1;
 
-    protected static ?string $pollingInterval = '120s';
+    protected static ?string $pollingInterval = '300s';
 
     protected function getStats(): array
     {

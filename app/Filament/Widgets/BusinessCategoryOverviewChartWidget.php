@@ -16,7 +16,7 @@ class BusinessCategoryOverviewChartWidget extends ChartWidget
 
     protected int | string | array $columnSpan = 'full';
 
-    protected static ?string $pollingInterval = '120s';
+    protected static ?string $pollingInterval = '300s';
 
     protected function getData(): array
     {
