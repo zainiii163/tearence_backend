@@ -78,6 +78,43 @@ class SubscriptionMembershipService
     /**
      * Start (or replace) a membership after the payment has been verified.
      */
+    /**
+     * Applies a verified payment to a membership exactly once. The same payment can reach us twice (the app
+     * confirms it and Stripe's webhook reports it), and a second run must not add another month.
+     * Returns the membership and whether this payment had already been applied.
+     *
+     * @return array{0: UserSubscription, 1: bool}
+     */
+    public function applyVerifiedPayment(Customer $customer, SubscriptionPlan $plan, string $cycle, array $payment): array
+    {
+        $paymentId = (string) ($payment['payment_id'] ?? '');
+
+        return DB::transaction(function () use ($customer, $plan, $cycle, $payment, $paymentId) {
+            $reference = $paymentId !== ''
+                ? \App\Models\VerifiedPaymentReference::where('payment_id', $paymentId)->lockForUpdate()->first()
+                : null;
+
+            // Already applied: recorded on the payment, or this payment id sits on one of the customer's memberships
+            $appliedId = $reference?->meta['applied_subscription_id'] ?? null;
+            $existing = $appliedId
+                ? UserSubscription::query()->with('plan')->find($appliedId)
+                : ($paymentId !== ''
+                    ? UserSubscription::query()->with('plan')->where('user_id', $customer->customer_id)->where('payment_id', $paymentId)->first()
+                    : null);
+            if ($existing) {
+                return [$existing, true];
+            }
+
+            $sub = $this->subscribe($customer, $plan, $cycle, $payment);
+
+            if ($reference) {
+                $reference->update(['meta' => array_merge((array) $reference->meta, ['applied_subscription_id' => $sub->id])]);
+            }
+
+            return [$sub, false];
+        });
+    }
+
     public function subscribe(Customer $customer, SubscriptionPlan $plan, string $cycle, array $payment): UserSubscription
     {
         $cycle = in_array($cycle, self::CYCLES, true) ? $cycle : 'monthly';

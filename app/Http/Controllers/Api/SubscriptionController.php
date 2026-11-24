@@ -83,7 +83,8 @@ class SubscriptionController extends Controller
             return response()->json(['success' => false, 'message' => $e->getMessage()], 422);
         }
 
-        $sub = $this->membership->subscribe($customer, $plan, $data['billing_cycle'], [
+        // The webhook may already have activated this payment: never add a second period for it
+        [$sub] = $this->membership->applyVerifiedPayment($customer, $plan, $data['billing_cycle'], [
             'payment_id' => $verified['payment_id'] ?? $data['payment_id'],
             'payment_method' => $data['payment_method'] ?? ($verified['provider'] ?? 'paypal'),
         ]);

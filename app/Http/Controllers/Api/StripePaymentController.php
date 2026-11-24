@@ -339,10 +339,77 @@ class StripePaymentController extends Controller
                     'provider' => 'stripe',
                     'source' => 'stripe_webhook',
                 ]);
+
+                try {
+                    $this->activateMembershipFromIntent($intent);
+                } catch (\RuntimeException $e) {
+                    // A payment we cannot match to a membership is left alone; Stripe must not keep retrying it
+                    \Illuminate\Support\Facades\Log::warning('Stripe webhook: membership not activated', ['payment_id' => $id, 'reason' => $e->getMessage()]);
+                } catch (\Throwable $e) {
+                    report($e);
+
+                    // Unexpected failure (for example the database was busy): ask Stripe to deliver this again
+                    return response()->json(['success' => false, 'message' => 'Could not process the payment yet'], 500);
+                }
             }
         }
 
         return response()->json(['success' => true, 'received' => true]);
+    }
+
+    /**
+     * A paid membership whose app never made the activation call: the signed webhook carries the plan and the
+     * customer (both set by our server when the payment was created) and the amount Stripe collected.
+     * The billing cycle is the one whose price equals that amount; anything that does not match is not activated.
+     */
+    private function activateMembershipFromIntent(array $intent): void
+    {
+        $meta = (array) ($intent['metadata'] ?? []);
+        if (($meta['wwa'] ?? '') !== '1' || ($meta['upsell_type'] ?? '') !== 'subscription') {
+            return;
+        }
+
+        $customer = \App\Models\Customer::find((int) ($meta['user_id'] ?? 0));
+        $plan = \App\Models\SubscriptionPlan::query()->where('is_active', true)->find((int) ($meta['upsell_id'] ?? 0));
+        if (! $customer || ! $plan) {
+            throw new \RuntimeException('Customer or plan not found for this payment.');
+        }
+
+        $amount = round(((int) ($intent['amount_received'] ?? $intent['amount'] ?? 0)) / 100, 2);
+        $currency = strtoupper((string) ($intent['currency'] ?? 'USD'));
+        if ($currency !== strtoupper((string) ($plan->currency ?: 'USD'))) {
+            throw new \RuntimeException('Payment currency does not match the plan.');
+        }
+
+        $membership = app(\App\Services\SubscriptionMembershipService::class);
+        $cycle = null;
+        foreach (['monthly', 'yearly'] as $candidate) {
+            if ($candidate === 'yearly' && $plan->price_yearly === null) {
+                continue;
+            }
+            if (abs($membership->priceFor($plan, $candidate) - $amount) < 0.01) {
+                $cycle = $candidate;
+                break;
+            }
+        }
+        if ($cycle === null) {
+            throw new \RuntimeException('Payment amount does not match the plan price.');
+        }
+
+        $id = (string) $intent['id'];
+        $verified = app(PaymentVerificationService::class)->assertVerifiedPayment(
+            $id,
+            $amount,
+            $currency,
+            'subscription',
+            $plan->id.':'.$cycle,
+            (int) $customer->customer_id,
+        );
+
+        $membership->applyVerifiedPayment($customer, $plan, $cycle, [
+            'payment_id' => $verified['payment_id'] ?? $id,
+            'payment_method' => 'stripe',
+        ]);
     }
 
     /**
