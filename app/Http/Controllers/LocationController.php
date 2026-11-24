@@ -191,12 +191,24 @@ class LocationController extends APIController
         $input = $request->only(
             'customer_id',
             'listing_id',
+            'country_id',
+            'zone_id',
+            'city',
+            'zip',
+            'latitude',
+            'longitude',
         );
         $validator = Validator::make($input, [
             'customer_id' => 'required',
-            'listing_id' => 'required',
+            'listing_id' => 'nullable',
+            'country_id' => 'nullable',
+            'zone_id' => 'nullable',
+            'city' => 'nullable|string',
+            'zip' => 'nullable|string',
+            'latitude' => 'nullable|string',
+            'longitude' => 'nullable|string',
         ]);
-        
+
         if ($validator->fails()) {
             return $this->errorResponse($validator->errors()->first(), Response::HTTP_BAD_REQUEST);
         }
@@ -205,8 +217,7 @@ class LocationController extends APIController
             DB::beginTransaction();
 
             $location = new Location();
-            $location->customer_id = $request->customer_id;
-            $location->listing_id = $request->listing_id;
+            $location->fill($validator->validated());
             $location->save();
 
             DB::commit();
