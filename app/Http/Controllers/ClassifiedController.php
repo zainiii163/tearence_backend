@@ -62,7 +62,8 @@ class ClassifiedController extends APIController
         //     $categories = $categories->where('category_id', (int)$id);
         // }
         $categories = $categories->get();
-        $categoriesArray = $categories;
+        // array_column() and the index writes below need a plain array, not an Eloquent collection
+        $categoriesArray = $categories->toArray();
         if (count($categories) > 0) {
             foreach($categories as $category) {
                 $parent_id = $category['category_id'];

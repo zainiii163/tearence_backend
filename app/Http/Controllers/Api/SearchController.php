@@ -132,14 +132,11 @@ class SearchController extends Controller
             ->pluck('name');
 
         // Get provider suggestions
-        $providers = User::where('name', 'LIKE', "%{$query}%")
+        // Providers are the public business names of sellers who have services (service sellers are customers, not User rows)
+        $providers = \App\Models\ServiceProvider::where('business_name', 'LIKE', "%{$query}%")
             ->whereHas('services')
-            ->withCount('services')
             ->limit(5)
-            ->get(['id', 'name'])
-            ->map(function ($user) {
-                return $user->name;
-            });
+            ->pluck('business_name');
 
         return response()->json([
             'success' => true,

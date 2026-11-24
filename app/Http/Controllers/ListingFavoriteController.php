@@ -113,6 +113,11 @@ class ListingFavoriteController extends APIController
      */
     public function index(Request $request)
     {
+        // This older saved-ads table does not exist on every environment (production has none): answer with an empty list, not a 500
+        if (! \Illuminate\Support\Facades\Schema::hasTable((new ListingFavorite())->getTable())) {
+            return $this->successResponse(['items' => [], 'total' => 0], '', Response::HTTP_OK);
+        }
+
         $query = new ListingFavorite();
         $skip = $request->get('skip');
         $limit = $request->get('limit');
