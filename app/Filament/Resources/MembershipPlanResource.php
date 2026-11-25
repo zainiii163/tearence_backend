@@ -44,7 +44,8 @@ class MembershipPlanResource extends Resource
                     Forms\Components\TextInput::make('promoted_posts')->label('Promoted')->numeric()->default(0)->minValue(0),
                     Forms\Components\TextInput::make('featured_posts')->label('Featured')->numeric()->default(0)->minValue(0),
                     Forms\Components\TextInput::make('sponsored_posts')->label('Sponsored')->numeric()->default(0)->minValue(0),
-                ])->columns(4),
+                    Forms\Components\TextInput::make('banner_posts')->label('Banner adverts')->numeric()->default(0)->minValue(0),
+                ])->columns(5),
             Forms\Components\Section::make('Features')->schema([
                 Forms\Components\Toggle::make('calculators'),
                 Forms\Components\Toggle::make('templates'),
@@ -69,6 +70,7 @@ class MembershipPlanResource extends Resource
                         $r->promoted_posts ? "{$r->promoted_posts} promoted" : null,
                         $r->featured_posts ? "{$r->featured_posts} featured" : null,
                         $r->sponsored_posts ? "{$r->sponsored_posts} sponsored" : null,
+                        $r->banner_posts ? "{$r->banner_posts} banner" : null,
                     ])->filter()->implode(', ')),
                 Tables\Columns\IconColumn::make('marketing_toolkit')->label('Marketing')->boolean(),
                 Tables\Columns\IconColumn::make('is_active')->label('Active')->boolean(),

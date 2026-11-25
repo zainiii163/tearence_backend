@@ -49,6 +49,9 @@ class BannerAdResource extends JsonResource
             'promotion_tier' => $this->promotion_tier,
             'promotion_badge' => $this->promotion_badge,
             'promotion_price' => $this->promotion_price,
+            // Paid (or posted with a membership credit); the banner may still wait for our check
+            'paid_at' => optional($this->paid_at)->toIso8601String(),
+            'payment_status' => $this->paid_at ? 'paid' : 'pending',
             'promotion_start' => $this->promotion_start,
             'promotion_end' => $this->promotion_end,
             'is_verified_business' => $this->is_verified_business,

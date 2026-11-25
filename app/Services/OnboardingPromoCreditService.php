@@ -15,7 +15,7 @@ class OnboardingPromoCreditService
     public const TIERS = ['promoted', 'featured', 'sponsored'];
 
     /** Tiers a credit can pay for at checkout. "paid" credits come from memberships only. */
-    public const REDEEMABLE_TIERS = ['paid', 'promoted', 'featured', 'sponsored'];
+    public const REDEEMABLE_TIERS = ['paid', 'promoted', 'featured', 'sponsored', 'banner'];
 
     public function normalizePlatform(?string $platform): string
     {

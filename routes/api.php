@@ -2251,6 +2251,7 @@ Route::group([
         // Authenticated static routes before /{slug}
         Route::middleware('jwt.auth')->group(function () {
             Route::get('/my-banners', [BannerAdController::class, 'myBanners']);
+            Route::get('/credits', [BannerAdController::class, 'bannerCredits']);
             Route::post('/{id}/purchase', [BannerAdController::class, 'purchase'])->whereNumber('id');
             Route::post('/purchases/{purchaseId}/confirm-payment', [BannerAdController::class, 'confirmPayment'])
                 ->whereNumber('purchaseId')

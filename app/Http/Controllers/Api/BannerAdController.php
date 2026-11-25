@@ -14,6 +14,7 @@ use App\Http\Resources\BannerAdCollection;
 use Illuminate\Http\Request;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Facades\Validator;
@@ -213,6 +214,12 @@ class BannerAdController extends Controller
 
         try {
             $bannerData = $request->all();
+
+            // Subscription holders can use this month's banner credit instead of paying
+            if ($request->boolean('use_subscription_credit')) {
+                return $this->storeWithSubscriptionCredit($request, $bannerData);
+            }
+
             $tierKey = $this->resolveCanonicalPromoTier($bannerData['promotion_tier'] ?? 'standard', 'banner');
             $promoAmount = $this->resolvePromoAmountForTier($tierKey);
             $durationDays = $this->resolvePromoDurationDays($tierKey);
@@ -231,7 +238,7 @@ class BannerAdController extends Controller
 
             // If user is authenticated, associate the banner with them
             if (Auth::guard('api')->check()) {
-                $bannerAd->user_id = Auth::guard('api')->id();
+                $bannerAd->user_id = $this->bannerOwnerId((int) Auth::guard('api')->id());
                 $bannerAd->save();
             }
 
@@ -269,6 +276,109 @@ class BannerAdController extends Controller
                 'error' => $e->getMessage()
             ], 500);
         }
+    }
+
+    /**
+     * banner_ads.user_id points at users.user_id and the app treats it as the customer id.
+     * Customers without a users row of that id would hit the foreign key, so give them a placeholder row.
+     */
+    private function bannerOwnerId(int $customerId): int
+    {
+        if (! DB::table('users')->where('user_id', $customerId)->exists()) {
+            $customer = \App\Models\Customer::find($customerId);
+            DB::table('users')->insert([
+                'user_id' => $customerId,
+                'user_uid' => \Illuminate\Support\Str::random(13),
+                'first_name' => $customer?->first_name ?: 'Member',
+                'last_name' => $customer?->last_name ?: '',
+                'email' => 'banner-owner-'.$customerId.'@users.worldwideadverts.invalid',
+                'password' => bcrypt(\Illuminate\Support\Str::random(40)),
+                'created_at' => now(),
+                'updated_at' => now(),
+            ]);
+        }
+
+        return $customerId;
+    }
+
+    /**
+     * Create a banner paid for with a membership banner credit. It still waits for our check before it shows.
+     */
+    private function storeWithSubscriptionCredit(Request $request, array $bannerData): JsonResponse
+    {
+        $customerId = $this->resolveAuthCustomerId();
+        $credits = $this->onboardingPromoCredits();
+        if (! $customerId || ! $credits->hasCredit($customerId, 'banner')) {
+            return response()->json([
+                'success' => false,
+                'message' => 'You have no banner credits left this month. Pay for this banner instead, or wait for your allowance to renew.',
+            ], 422);
+        }
+
+        $bannerAd = DB::transaction(function () use ($bannerData, $customerId, $credits) {
+            $bannerData['promotion_tier'] = 'standard';
+            $bannerData['promotion_price'] = 0;
+            $bannerData['status'] = 'pending';
+            $bannerData['is_active'] = false;
+            $bannerData['paid_at'] = now();
+            $bannerData['promotion_start'] = $bannerData['promotion_start'] ?? now();
+
+            $ad = BannerAd::create($bannerData);
+            $ad->user_id = $this->bannerOwnerId($customerId);
+            $ad->save();
+
+            $used = $credits->consumeCredit($customerId, 'banner', 'banner_advert', $ad->id);
+            if (! ($used['ok'] ?? false)) {
+                throw new \RuntimeException($used['message'] ?? 'No banner credit available');
+            }
+            $ad->update(['promotion_end' => now()->addDays((int) ($used['duration_days'] ?? 30))]);
+
+            return $ad;
+        });
+
+        return response()->json([
+            'success' => true,
+            'payment_required' => false,
+            'used_subscription_credit' => true,
+            'message' => 'Banner submitted with your membership. It will go live once we have checked it.',
+            'data' => new BannerAdResource($bannerAd->fresh()->load(['category', 'user'])),
+        ], 201);
+    }
+
+    /**
+     * How many membership banner credits the signed-in customer has left.
+     */
+    public function bannerCredits(): JsonResponse
+    {
+        $customerId = $this->resolveAuthCustomerId();
+        $remaining = 0;
+        $total = 0;
+        $resetsAt = null;
+        if ($customerId) {
+            $service = app(\App\Services\SubscriptionMembershipService::class);
+            $sub = $service->activeFor($customerId);
+            if ($sub) {
+                $service->ensureMonthlyCredits($sub);
+                foreach ($service->allowance($sub) as $row) {
+                    if ($row['tier'] === 'banner') {
+                        $remaining = (int) $row['remaining'];
+                        $total = (int) $row['total'];
+                    }
+                }
+                [, $periodEnd] = $service->currentPeriod($sub, \Carbon\CarbonImmutable::now());
+                $resetsAt = $periodEnd->toIso8601String();
+            }
+        }
+
+        return response()->json([
+            'success' => true,
+            'data' => [
+                'has_membership' => (bool) ($sub ?? null),
+                'banner_credits_remaining' => $remaining,
+                'banner_credits_total' => $total,
+                'resets_at' => $resetsAt,
+            ],
+        ]);
     }
 
     /**

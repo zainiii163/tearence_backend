@@ -30,6 +30,7 @@ class SubscriptionMembershipService
         'promoted_posts' => 'promoted',
         'featured_posts' => 'featured',
         'sponsored_posts' => 'sponsored',
+        'banner_posts' => 'banner',
     ];
 
     /** How long an advert posted with a membership credit stays up. */
@@ -67,6 +68,7 @@ class SubscriptionMembershipService
             'calculators' => (bool) ($plan->calculators ?? false),
             'marketing_tools' => (bool) ($plan->marketing_toolkit ?? false),
             'business_page_ads' => (int) ($plan->business_page_ads ?? 0),
+            'banner_posts' => (int) ($plan->banner_posts ?? 0),
         ];
     }
 
@@ -188,6 +190,8 @@ class SubscriptionMembershipService
 
         [$periodStart, $periodEnd] = $this->currentPeriod($sub, $now);
         if ($sub->credits_granted_through && CarbonImmutable::parse($sub->credits_granted_through)->gte($periodStart)) {
+            $this->ensureBannerCredit($sub, $periodStart, $periodEnd);
+
             return;
         }
 
@@ -219,6 +223,43 @@ class SubscriptionMembershipService
 
             $locked->update(['credits_granted_through' => $periodStart]);
             $sub->credits_granted_through = $periodStart;
+        });
+    }
+
+    /**
+     * Members whose month was granted before banners were part of the plan still get this month's banner credit.
+     */
+    private function ensureBannerCredit(UserSubscription $sub, CarbonImmutable $periodStart, CarbonImmutable $periodEnd): void
+    {
+        $qty = (int) ($sub->plan->banner_posts ?? 0);
+        if ($qty < 1) {
+            return;
+        }
+
+        $code = "membership:{$sub->plan->slug}:".$periodStart->toDateString();
+        DB::transaction(function () use ($sub, $qty, $code, $periodEnd) {
+            // Lock the membership row so two requests cannot both create the credit
+            UserSubscription::query()->whereKey($sub->id)->lockForUpdate()->first();
+            $exists = CustomerPromoCredit::query()
+                ->where('user_subscription_id', $sub->id)
+                ->where('tier', 'banner')
+                ->where('code_snapshot', $code)
+                ->exists();
+            if ($exists) {
+                return;
+            }
+            CustomerPromoCredit::create([
+                'customer_id' => $sub->user_id,
+                'code_snapshot' => $code,
+                'platform' => 'wwa',
+                'tier' => 'banner',
+                'quantity_total' => $qty,
+                'quantity_remaining' => $qty,
+                'duration_days' => self::CREDIT_AD_DAYS,
+                'source' => 'subscription',
+                'expires_at' => $periodEnd,
+                'user_subscription_id' => $sub->id,
+            ]);
         });
     }
 
@@ -302,11 +343,13 @@ class SubscriptionMembershipService
                 'promoted' => (int) $plan->promoted_posts,
                 'featured' => (int) $plan->featured_posts,
                 'sponsored' => (int) $plan->sponsored_posts,
+                'banner' => (int) ($plan->banner_posts ?? 0),
             ],
             'templates' => (bool) $plan->templates,
             'calculators' => (bool) $plan->calculators,
             'marketing_tools' => (bool) $plan->marketing_toolkit,
             'business_page_ads' => (int) $plan->business_page_ads,
+            'banner_posts' => (int) ($plan->banner_posts ?? 0),
             'monthly_posts' => $plan->monthly_posts !== null ? (int) $plan->monthly_posts : null,
         ];
     }

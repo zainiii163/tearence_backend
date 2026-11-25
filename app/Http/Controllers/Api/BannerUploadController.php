@@ -18,8 +18,10 @@ class BannerUploadController extends Controller
     public function uploadBannerImage(Request $request): JsonResponse
     {
         $validator = Validator::make($request->all(), [
-            'image' => 'required|image|mimes:jpeg,jpg,png,gif,webp|max:5120', // 5MB max
+            'image' => 'required|image|mimes:jpeg,jpg,png,gif,webp|max:10240', // 10MB max, resized below
             'banner_size' => 'required|string|in:728x90,300x250,160x600,970x250,468x60,1080x1080',
+            'fit' => 'nullable|string|in:cover,contain',
+            'background' => ['nullable', 'regex:/^#?[0-9a-fA-F]{6}$/'],
         ]);
 
         if ($validator->fails()) {
@@ -31,28 +33,22 @@ class BannerUploadController extends Controller
         }
 
         try {
-            $image = $request->file('image');
+            $upload = $request->file('image');
             $bannerSize = $request->banner_size;
-            
-            // Validate image dimensions
-            $imageInfo = getimagesize($image->getPathname());
-            $expectedDimensions = $this->getBannerDimensions($bannerSize);
-            
-            if ($imageInfo[0] !== $expectedDimensions['width'] || $imageInfo[1] !== $expectedDimensions['height']) {
-                return response()->json([
-                    'success' => false,
-                    'message' => "Image dimensions must be exactly {$expectedDimensions['width']}x{$expectedDimensions['height']} pixels for {$bannerSize} banners"
-                ], 422);
+            $target = $this->getBannerDimensions($bannerSize);
+            $imageInfo = getimagesize($upload->getPathname());
+            if (! $imageInfo) {
+                return response()->json(['success' => false, 'message' => 'That file is not a readable image.'], 422);
             }
 
-            // Generate unique filename
-            $filename = 'banner_' . Str::uuid() . '.' . $image->getClientOriginalExtension();
-            
-            // Store the image
-            $path = $image->storeAs('banner-images', $filename, 'public');
-            
-            // Create optimized versions if needed
-            $this->createOptimizedVersions($image, $filename, $bannerSize);
+            // Fit any picture to the banner format the customer chose:
+            // "cover" fills the banner and trims the edges, "contain" keeps the whole picture on a plain background.
+            $fit = $request->input('fit', 'cover');
+            $fitted = $this->fitImageToBanner($upload->getPathname(), $target['width'], $target['height'], $fit, $request->input('background'));
+
+            $filename = 'banner_' . Str::uuid() . '.webp';
+            $path = 'banner-images/' . $filename;
+            Storage::disk('public')->put($path, $fitted);
 
             return response()->json([
                 'success' => true,
@@ -61,21 +57,52 @@ class BannerUploadController extends Controller
                     'filename' => $filename,
                     'path' => $path,
                     'url' => asset('storage/' . $path),
-                    'size' => $image->getSize(),
+                    'size' => strlen($fitted),
                     'dimensions' => [
+                        'width' => $target['width'],
+                        'height' => $target['height'],
+                    ],
+                    'original_dimensions' => [
                         'width' => $imageInfo[0],
-                        'height' => $imageInfo[1]
-                    ]
+                        'height' => $imageInfo[1],
+                    ],
+                    'adjusted' => $imageInfo[0] !== $target['width'] || $imageInfo[1] !== $target['height'],
+                    'fit' => $fit,
                 ]
             ]);
 
         } catch (\Exception $e) {
+            \Log::error('Banner image fit failed: ' . $e->getMessage());
+
             return response()->json([
                 'success' => false,
                 'message' => 'Failed to upload banner image',
                 'error' => $e->getMessage()
             ], 500);
         }
+    }
+
+    /**
+     * Resize and crop (or pad) a picture to the exact banner size and return WebP bytes.
+     */
+    private function fitImageToBanner(string $sourcePath, int $width, int $height, string $fit, ?string $background): string
+    {
+        $img = Image::make($sourcePath)->orientate();
+
+        if ($fit === 'contain') {
+            $color = '#' . ltrim($background ?: 'ffffff', '#');
+            $img->resize($width, $height, function ($constraint) {
+                $constraint->aspectRatio();
+                $constraint->upsize();
+            });
+            $canvas = Image::canvas($width, $height, $color);
+            $canvas->insert($img, 'center');
+
+            return (string) $canvas->encode('webp', 90);
+        }
+
+        // Cover: scale to fill, then crop the middle (small pictures are scaled up to the banner size)
+        return (string) $img->fit($width, $height, null, 'center')->encode('webp', 90);
     }
 
     /**

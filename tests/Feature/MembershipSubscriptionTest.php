@@ -60,6 +60,7 @@ class MembershipSubscriptionTest extends TestCase
             'last_name' => 'Member',
             'email' => Str::random(8).'@example.test',
             'password_hash' => bcrypt('secret'),
+            'email_verified_at' => now(),
         ]);
     }
 
@@ -84,10 +85,10 @@ class MembershipSubscriptionTest extends TestCase
         $this->assertEquals([19.99, 150.0], [$plans['basic']['price_monthly'], $plans['basic']['price_yearly']]);
         $this->assertEquals([29.99, 200.0], [$plans['standard']['price_monthly'], $plans['standard']['price_yearly']]);
         $this->assertEquals([39.99, 250.0], [$plans['premium']['price_monthly'], $plans['premium']['price_yearly']]);
-        $this->assertSame(['paid' => 2, 'promoted' => 1, 'featured' => 0, 'sponsored' => 0], $plans['basic']['monthly_allowance']);
+        $this->assertSame(['paid' => 2, 'promoted' => 1, 'featured' => 0, 'sponsored' => 0, 'banner' => 1], $plans['basic']['monthly_allowance']);
         $this->assertFalse($plans['basic']['marketing_tools']);
         $this->assertTrue($plans['standard']['marketing_tools']);
-        $this->assertSame(['paid' => 2, 'promoted' => 2, 'featured' => 2, 'sponsored' => 2], $plans['premium']['monthly_allowance']);
+        $this->assertSame(['paid' => 2, 'promoted' => 2, 'featured' => 2, 'sponsored' => 2, 'banner' => 3], $plans['premium']['monthly_allowance']);
         $this->assertSame(4, $plans['premium']['business_page_ads']);
     }
 
@@ -104,7 +105,7 @@ class MembershipSubscriptionTest extends TestCase
         $this->assertSame([250.0], $this->verified);
         $this->assertSame('yearly', $res->json('subscription.billing_cycle'));
         $allowance = collect($res->json('subscription.allowance'))->pluck('remaining', 'tier')->all();
-        $this->assertSame(['paid' => 2, 'promoted' => 2, 'featured' => 2, 'sponsored' => 2], $allowance);
+        $this->assertSame(['paid' => 2, 'promoted' => 2, 'featured' => 2, 'sponsored' => 2, 'banner' => 3], $allowance);
         $this->assertTrue($res->json('subscription.features.templates'));
 
         $sub = UserSubscription::where('user_id', $member->customer_id)->first();
@@ -212,5 +213,69 @@ class MembershipSubscriptionTest extends TestCase
         $this->getJson("/api/v1/business/{$businessId}/member-adverts")->assertOk()
             ->assertJsonCount(4, 'data')
             ->assertJsonPath('data.0.title', 'Item 1');
+    }
+
+    public function test_banner_allowance_grows_with_each_tier_and_shows_in_the_plan_list(): void
+    {
+        $this->assertSame(1, (int) $this->plan('basic')->banner_posts);
+        $this->assertSame(2, (int) $this->plan('standard')->banner_posts);
+        $this->assertSame(3, (int) $this->plan('premium')->banner_posts);
+
+        $c = $this->customer();
+        $this->postJson('/api/v1/subscriptions/purchase', [
+            'plan_id' => $this->plan('standard')->id, 'billing_cycle' => 'monthly', 'payment_id' => 'PAY-BANNER-STD',
+        ], $this->auth($c))->assertOk();
+
+        $this->getJson('/api/v1/banner-ads/credits', $this->auth($c))
+            ->assertOk()
+            ->assertJsonPath('data.banner_credits_total', 2)
+            ->assertJsonPath('data.banner_credits_remaining', 2);
+    }
+
+    public function test_banner_credit_posts_a_banner_without_payment_and_runs_out(): void
+    {
+        $c = $this->customer();
+        $this->postJson('/api/v1/subscriptions/purchase', [
+            'plan_id' => $this->plan('basic')->id, 'billing_cycle' => 'monthly', 'payment_id' => 'PAY-BANNER-BASIC',
+        ], $this->auth($c))->assertOk();
+
+        $categoryId = DB::table('banner_categories')->value('id');
+        $this->assertNotNull($categoryId, 'local DB needs a banner category');
+        $payload = [
+            'title' => 'Member banner '.Str::random(5), 'business_name' => 'Mia Ltd', 'email' => 'mia@example.test',
+            'banner_type' => 'image', 'banner_size' => '300x250', 'banner_image' => 'banner-images/x.webp',
+            'destination_link' => 'https://example.test/offer?ref=abc', 'banner_category_id' => $categoryId,
+            'country' => 'United Kingdom', 'promotion_tier' => 'standard', 'promotion_price' => 0,
+            'use_subscription_credit' => true,
+        ];
+
+        $first = $this->postJson('/api/v1/banner-ads', $payload, $this->auth($c));
+        $first->assertCreated()->assertJsonPath('payment_required', false)->assertJsonPath('used_subscription_credit', true);
+        $this->assertDatabaseHas('banner_ads', [
+            'id' => $first->json('data.id'), 'status' => 'pending', 'is_active' => 0,
+            'destination_link' => 'https://example.test/offer?ref=abc',
+        ]);
+        $this->assertNotNull(DB::table('banner_ads')->where('id', $first->json('data.id'))->value('paid_at'));
+
+        // Basic has one banner a month: the second one is refused and not created
+        $count = DB::table('banner_ads')->count();
+        $payload['title'] = 'Second '.Str::random(5);
+        $this->postJson('/api/v1/banner-ads', $payload, $this->auth($c))->assertStatus(422);
+        $this->assertSame($count, DB::table('banner_ads')->count());
+
+        $this->getJson('/api/v1/banner-ads/credits', $this->auth($c))->assertJsonPath('data.banner_credits_remaining', 0);
+    }
+
+    public function test_banner_credit_is_refused_without_a_membership(): void
+    {
+        $c = $this->customer();
+        $categoryId = DB::table('banner_categories')->value('id');
+        $this->postJson('/api/v1/banner-ads', [
+            'title' => 'No member '.Str::random(5), 'business_name' => 'Mia Ltd', 'email' => 'mia@example.test',
+            'banner_type' => 'image', 'banner_size' => '728x90', 'banner_image' => 'banner-images/x.webp',
+            'destination_link' => 'https://example.test', 'banner_category_id' => $categoryId,
+            'country' => 'United Kingdom', 'promotion_tier' => 'standard', 'promotion_price' => 0,
+            'use_subscription_credit' => true,
+        ], $this->auth($c))->assertStatus(422);
     }
 }
