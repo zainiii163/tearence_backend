@@ -143,7 +143,8 @@ class BuySellAdvert extends Model
     // Scopes
     public function scopeActive($query)
     {
-        return $query->where('status', 'active');
+        return $query->where('status', 'active')
+            ->where(fn ($q) => $q->whereNull('expires_at')->orWhere('expires_at', '>', now()));
     }
 
     public function scopePromoted($query)
@@ -163,7 +164,8 @@ class BuySellAdvert extends Model
 
     public function scopeByCategory($query, $categoryId)
     {
-        return $query->where('category_id', $categoryId);
+        $ids = BuySellCategory::where('parent_id', $categoryId)->where('is_active', true)->pluck('id')->push($categoryId);
+        return $query->where(fn ($q) => $q->whereIn('category_id', $ids)->orWhereIn('subcategory_id', $ids));
     }
 
     public function scopeByLocation($query, $country, $city = null)

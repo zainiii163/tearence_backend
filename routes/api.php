@@ -256,6 +256,8 @@ Route::group([
 
 ], function () {
 
+    Route::get('/public-seo', \App\Http\Controllers\Api\PublicSeoController::class)->middleware('throttle:120,1');
+
     // auth
 
     Route::group(['prefix' => 'auth', 'middleware' => 'jwt.auth'], function () {

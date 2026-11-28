@@ -1317,6 +1317,10 @@ class BuySellController extends Controller
             return null;
         }
 
+        if (preg_match('/^([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})(?:-|$)/i', $raw, $uuid)) {
+            return (clone $query)->whereKey($uuid[1])->first();
+        }
+
         if (ctype_digit($raw)) {
             return (clone $query)->where('id', (int) $raw)->first();
         }

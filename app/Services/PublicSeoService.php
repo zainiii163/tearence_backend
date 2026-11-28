@@ -1,0 +1,237 @@
+<?php
+
+namespace App\Services;
+
+use App\Models\BuySellAdvert;
+use App\Models\BuySellCategory;
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Support\Facades\Schema;
+use Illuminate\Support\Str;
+
+/** Public metadata and a small, live Buy & Sell rendering pilot. No customer/session data. */
+class PublicSeoService
+{
+    public function describe(string $path, array $query = []): array
+    {
+        $path = '/'.trim(rawurldecode(parse_url($path, PHP_URL_PATH) ?: '/'), '/');
+        $origin = config('public_seo.origin');
+        $parts = explode('/', trim($path, '/'));
+        $hub = $parts[0] ?? '';
+        $hubs = config('public_seo.hubs');
+        $name = $hubs[$hub] ?? Str::headline(str_replace(['/', '-'], ' ', trim($path, '/')));
+        $private = preg_match('~^/(?:admin|dashboard|account|my-|Login|login|register|signin|signup|post|checkout|payment|messages|kyc|verify|reset|forgot|visas-scholarships)(?:/|-|$)~i', $path)
+            || preg_match('~/(?:templates|calculators|post|edit|apply)(?:/|$)~', $path);
+        $filtered = count(array_diff(array_keys($query), ['utm_source', 'utm_medium', 'utm_campaign', 'utm_content', 'utm_term', 'gclid', 'fbclid'])) > 0;
+        $data = [
+            'path' => $path, 'canonical' => $origin.$path,
+            'title' => $this->short($name.' | Worldwide Adverts', 70),
+            'description' => $this->short('Browse '.$name.' on Worldwide Adverts. Find current adverts and view their details.', 155),
+            'image' => $origin.'/img/brand/og-image.jpg?v=3',
+            'robots' => $private || $filtered ? 'noindex, follow' : 'index, follow',
+            'status' => 200, 'schemas' => [], 'content' => '',
+        ];
+        if ($path === '/' || $private) {
+            return $data;
+        }
+        if (isset($hubs[$hub])) {
+            $data['schemas'][] = $this->breadcrumbs([[$hubs[$hub], '/'.$hub]]);
+        }
+        if (($hub === 'item' && count($parts) !== 2) || (in_array($hub, ['buy-sell', 'classifieds-ads'], true) && count($parts) > 1 && (($parts[1] ?? '') !== 'category' || count($parts) !== 3))) {
+            return $this->missing($data);
+        }
+        $listing = null;
+        if (($parts[1] ?? '') === 'category' && isset(config('public_seo.categories')[$hub]) && count($parts) >= 3) {
+            $class = config('public_seo.categories')[$hub];
+            $category = $this->category($class, end($parts));
+            if (! $category) {
+                if ($hub === 'buy-sell' || $hub === 'classifieds-ads') { return $this->missing($data); }
+                $label = end($parts);
+                if (! Str::isUuid($label)) {
+                    $label = Str::headline($label);
+                    $data['title'] = $this->short($label.' | '.$hubs[$hub].' | Worldwide Adverts', 70);
+                    $data['description'] = $this->short('Browse '.$label.' adverts in '.$hubs[$hub].' on Worldwide Adverts.', 155);
+                }
+                return $data;
+            }
+            $name = $category->name ?? $category->title ?? $name;
+            $data['title'] = $this->short($name.' | '.$hubs[$hub].' | Worldwide Adverts', 70);
+            $data['description'] = $this->short('Browse '.$name.' adverts in '.$hubs[$hub].' on Worldwide Adverts.', 155);
+            $data['schemas'] = [$this->breadcrumbs([[$hubs[$hub], '/'.$hub], [$name, $path]])];
+            if ($hub === config('public_seo.pilot')) {
+                $data['content'] = $this->categoryHtml($name, $category);
+            }
+        } elseif (isset(config('public_seo.listings')[$hub]) && count($parts) === 2 && ! in_array($parts[1], ['vacancies', 'seekers', 'templates', 'calculators', 'post', 'featured', 'trending', 'saved'], true)) {
+            [$class, $parent] = config('public_seo.listings')[$hub];
+            $listing = $this->listing($class, $parts[1]);
+            if (! $listing || ! $this->genuine($listing)) {
+                return $this->missing($data);
+            }
+            $data['title'] = $this->short($listing->title.' | Worldwide Adverts', 70);
+            $data['description'] = $this->short($listing->description ?: $listing->title, 155);
+            $data['canonical'] = $origin.$this->listingPath($hub, $listing);
+            $data['image'] = $this->image($listing) ?: $data['image'];
+            $data['schemas'] = [$this->breadcrumbs([[$hubs[$parent], '/'.$parent], [$listing->title, $this->listingPath($hub, $listing)]])];
+            // Only genuine, visible product offers in the HTML-rendering pilot get offer markup.
+            if ($hub === 'item') {
+                $data['content'] = $this->listingHtml($listing);
+                if ($listing->item_type === 'for_sale' && is_numeric($listing->price) && $this->image($listing)) {
+                    $data['schemas'][] = [
+                        '@context' => 'https://schema.org', '@type' => 'Product',
+                        'name' => $listing->title, 'description' => $data['description'],
+                        'image' => $data['image'], 'url' => $data['canonical'],
+                        'offers' => ['@type' => 'Offer', 'url' => $data['canonical'],
+                            'price' => (string) $listing->price, 'priceCurrency' => $listing->currency ?: 'USD',
+                            'availability' => 'https://schema.org/InStock'],
+                    ];
+                }
+            }
+        } elseif ($hub === config('public_seo.pilot') && count($parts) === 1) {
+            $data['content'] = $this->categoryHtml($hubs[$hub]);
+        }
+        if ($filtered) {
+            // Filtered views remain in React; do not briefly show unfiltered listings.
+            $data['content'] = '';
+        }
+
+        return $data;
+    }
+
+    public function eligible(string $class): Builder
+    {
+        $model = new $class;
+        $table = $model->getTable();
+        $q = $class::query();
+        if (method_exists($model, 'scopeActive')) {
+            $q->active();
+        } elseif (Schema::hasColumn($table, 'status')) {
+            $q->where('status', 'active');
+        }
+        if (Schema::hasColumn($table, 'expired_at')) {
+            $q->whereNull('expired_at');
+        }
+        if (Schema::hasColumn($table, 'expires_at')) {
+            $q->where(fn ($q) => $q->whereNull('expires_at')->orWhere('expires_at', '>', now()));
+        }
+
+        return $q;
+    }
+
+    private function listing(string $class, string $key): ?Model
+    {
+        $model = new $class;
+        $q = $this->eligible($class);
+        $id = preg_match('/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i', $key, $m) ? $m[0] : (preg_match('/^\d+(?:-|$)/', $key, $m) ? rtrim($m[0], '-') : $key);
+        return $q->where(function ($q) use ($model, $id, $key) {
+            $q->where($model->getKeyName(), $id);
+            if (Schema::hasColumn($model->getTable(), 'slug')) {
+                $q->orWhere('slug', $key);
+            }
+        })->first();
+    }
+
+    private function category(string $class, string $key): ?Model
+    {
+        $model = new $class;
+        $q = $class::query();
+        if (Schema::hasColumn($model->getTable(), 'is_active')) {
+            $q->where('is_active', true);
+        }
+        return $q->where(function ($q) use ($model, $key) {
+            $q->where($model->getKeyName(), $key);
+            if (Schema::hasColumn($model->getTable(), 'slug')) {
+                $q->orWhere('slug', $key);
+            }
+        })->first();
+    }
+
+    public function genuine(Model $row): bool
+    {
+        if ($row->getAttribute('is_demo') || $row->getAttribute('is_test')) {
+            return false;
+        }
+        return ! preg_match('/\b(?:demo|sample|example|test|wwa)\b|world\s*wide\s*adverts/i', (string) $row->title)
+            && ! preg_match('/\b(?:demo|seed|sample)\b/i', (string) $row->seller_email);
+    }
+
+    public function listingPath(string $prefix, Model $row): string
+    {
+        $key = $row->getAttribute('slug');
+        if (! $key) {
+            $key = in_array($prefix, ['item', 'property'], true) ? $row->getKey().'-'.Str::slug((string) $row->title) : (string) $row->getKey();
+        }
+        return '/'.$prefix.'/'.$key;
+    }
+
+    private function image(Model $row): ?string
+    {
+        $value = $row->cover_image ?? $row->main_image ?? $row->image ?? $row->images ?? $row->additional_images;
+        if (is_string($value) && str_starts_with($value, '[')) {
+            $value = json_decode($value, true);
+        }
+        if (is_array($value)) {
+            $value = $value[0] ?? null;
+            if (is_array($value)) {
+                $value = $value['url'] ?? $value['path'] ?? null;
+            }
+        }
+        if (! is_string($value) || $value === '' || preg_match('~example\.com|placeholder~i', $value)) {
+            return null;
+        }
+        if (preg_match('~^https?://~i', $value)) {
+            return $value;
+        }
+        return 'https://api.worldwideadverts.info/'.(str_starts_with(ltrim($value, '/'), 'storage/') ? ltrim($value, '/') : 'storage/'.ltrim($value, '/'));
+    }
+
+    private function categoryHtml(string $title, ?Model $category = null): string
+    {
+        $categories = BuySellCategory::where('is_active', true)->orderBy('sort_order')->get();
+        $q = $this->eligible(BuySellAdvert::class)->latest();
+        if ($category) {
+            $ids = $categories->where('parent_id', $category->id)->pluck('id')->push($category->id);
+            $q->where(fn ($q) => $q->whereIn('category_id', $ids)->orWhereIn('subcategory_id', $ids));
+        }
+        $rows = $q->limit(50)->get()->filter(fn ($r) => $this->genuine($r));
+        $visibleCategories = $category ? $categories->where('parent_id', $category->id) : $categories->whereNull('parent_id');
+        $html = '<main class="page-container py-6"><h1 class="text-2xl font-bold">'.e($title).'</h1><nav aria-label="Categories"><a href="/buy-sell">Buy &amp; Sell</a><ul class="grid grid-cols-2 md:grid-cols-4 gap-3">';
+        foreach ($visibleCategories as $c) {
+            $html .= '<li><a href="/buy-sell/category/'.e($c->id).'">'.e($c->name).'</a></li>';
+        }
+        $html .= '</ul></nav><section aria-label="Current adverts">';
+        foreach ($rows as $row) {
+            $html .= '<article><h2><a href="'.e($this->listingPath('item', $row)).'">'.e($row->title).'</a></h2></article>';
+        }
+        return $html.'</section></main>';
+    }
+
+    private function listingHtml(Model $row): string
+    {
+        $html = '<main class="page-container py-6"><nav><a href="/buy-sell">Buy &amp; Sell</a></nav><h1 class="text-2xl font-bold">'.e($row->title).'</h1>';
+        if ($image = $this->image($row)) {
+            $html .= '<img src="'.e($image).'" alt="'.e($row->title).'" width="640" loading="lazy">';
+        }
+        $html .= '<p>'.e(strip_tags((string) $row->description)).'</p>';
+        $html .= '<p>'.e($row->currency).' '.e($row->price).'</p>';
+        return $html.'</main>';
+    }
+
+    private function breadcrumbs(array $items): array
+    {
+        $crumbs = [['@type' => 'ListItem', 'position' => 1, 'name' => 'Home', 'item' => config('public_seo.origin').'/']];
+        foreach ($items as [$name, $path]) {
+            $crumbs[] = ['@type' => 'ListItem', 'position' => count($crumbs) + 1, 'name' => $name, 'item' => config('public_seo.origin').$path];
+        }
+        return ['@context' => 'https://schema.org', '@type' => 'BreadcrumbList', 'itemListElement' => $crumbs];
+    }
+
+    private function missing(array $data): array
+    {
+        return array_replace($data, ['status' => 404, 'robots' => 'noindex, follow', 'title' => 'Advert not found | Worldwide Adverts', 'description' => 'This advert or category is no longer available.', 'schemas' => [], 'content' => '<main><h1>Page not found</h1><a href="/buy-sell">Browse Buy &amp; Sell</a></main>']);
+    }
+
+    private function short(string $text, int $length): string
+    {
+        return Str::limit(trim(preg_replace('/\s+/u', ' ', html_entity_decode(strip_tags($text), ENT_QUOTES | ENT_HTML5, 'UTF-8'))), $length, '');
+    }
+}
