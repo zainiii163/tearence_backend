@@ -23,10 +23,11 @@ class PublicSeoTest extends TestCase
             $this->assertSame(404, $data['status']);
             $this->assertSame('noindex, follow', $data['robots']);
         }
-        foreach (['/index.php' => '/', '/category/resorts-travel' => '/resorts-travel'] as $path => $target) {
+        foreach (['/index.php' => '/', '/category/resorts-travel' => '/resorts-travel', '/help/laws-regulations' => '/help/ads-policies'] as $path => $target) {
             $data = $seo->describe($path);
             $this->assertSame(301, $data['status']);
             $this->assertSame($target, $data['redirect']);
+            $this->assertSame('https://worldwideadverts.info'.$target, $data['canonical']);
         }
     }
 

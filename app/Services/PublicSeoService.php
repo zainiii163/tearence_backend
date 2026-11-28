@@ -32,8 +32,13 @@ class PublicSeoService
             'status' => 200, 'schemas' => [], 'content' => '',
         ];
         // Resolve old public URLs before the generic React fallback can turn them into soft 404s.
-        if ($path === '/index.php' || $path === '/category/resorts-travel') {
-            $target = $path === '/index.php' ? '/' : '/resorts-travel';
+        $aliases = [
+            '/index.php' => '/',
+            '/category/resorts-travel' => '/resorts-travel',
+            '/help/laws-regulations' => '/help/ads-policies',
+        ];
+        if (isset($aliases[$path])) {
+            $target = $aliases[$path];
             return array_replace($data, ['status' => 301, 'canonical' => $origin.$target, 'redirect' => $target]);
         }
         if (in_array($hub, ['ads-detail', 'listing'], true)) {
