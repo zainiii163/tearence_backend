@@ -15,6 +15,38 @@ class PublicSeoTest extends TestCase
 {
     use DatabaseTransactions;
 
+    public function test_missing_legacy_urls_are_404_and_known_aliases_redirect(): void
+    {
+        $seo = app(PublicSeoService::class);
+        foreach (['/ads-detail/missing-'.Str::uuid(), '/listing/index/missing-'.Str::uuid(), '/category/missing-'.Str::uuid()] as $path) {
+            $data = $seo->describe($path);
+            $this->assertSame(404, $data['status']);
+            $this->assertSame('noindex, follow', $data['robots']);
+        }
+        foreach (['/index.php' => '/', '/category/resorts-travel' => '/resorts-travel'] as $path => $target) {
+            $data = $seo->describe($path);
+            $this->assertSame(301, $data['status']);
+            $this->assertSame($target, $data['redirect']);
+        }
+    }
+
+    public function test_valid_legacy_adverts_are_preserved_but_pending_and_expired_are_not(): void
+    {
+        $slug = 'oak-cabinet-'.Str::random(12);
+        $id = \Illuminate\Support\Facades\DB::table('listing')->insertGetId([
+            'customer_id' => \App\Models\Customer::value('customer_id'),
+            'title' => 'Oak cabinet', 'slug' => $slug, 'description' => 'Solid oak cabinet.',
+            'status' => 'active', 'approval_status' => 'approved', 'end_date' => now()->addDay()->toDateString(),
+        ], 'listing_id');
+        $seo = app(PublicSeoService::class);
+        $this->assertSame(200, $seo->describe('/ads-detail/'.$slug)['status']);
+        $this->assertSame('/ads-detail/'.$slug, $seo->describe('/listing/index/'.$slug)['redirect']);
+        \Illuminate\Support\Facades\DB::table('listing')->where('listing_id', $id)->update(['approval_status' => 'pending']);
+        $this->assertSame(404, $seo->describe('/ads-detail/'.$slug)['status']);
+        \Illuminate\Support\Facades\DB::table('listing')->where('listing_id', $id)->update(['approval_status' => 'approved', 'end_date' => now()->subDay()->toDateString()]);
+        $this->assertSame(404, $seo->describe('/ads-detail/'.$slug)['status']);
+    }
+
     private function advert(array $extra = []): BuySellAdvert
     {
         return BuySellAdvert::forceCreate($extra + [

@@ -31,6 +31,36 @@ class PublicSeoService
             'robots' => $private || $filtered ? 'noindex, follow' : 'index, follow',
             'status' => 200, 'schemas' => [], 'content' => '',
         ];
+        // Resolve old public URLs before the generic React fallback can turn them into soft 404s.
+        if ($path === '/index.php' || $path === '/category/resorts-travel') {
+            $target = $path === '/index.php' ? '/' : '/resorts-travel';
+            return array_replace($data, ['status' => 301, 'canonical' => $origin.$target, 'redirect' => $target]);
+        }
+        if (in_array($hub, ['ads-detail', 'listing'], true)) {
+            $key = $hub === 'ads-detail' && count($parts) === 2 ? $parts[1]
+                : ($hub === 'listing' && count($parts) === 3 && $parts[1] === 'index' ? $parts[2] : null);
+            $row = $key ? $this->eligible(\App\Models\Listing::class)->approved()->where('slug', $key)
+                ->where(fn ($q) => $q->whereNull('end_date')->orWhereDate('end_date', '>=', today()))->first() : null;
+            if (! $row || ! $this->genuine($row)) {
+                return $this->missing($data);
+            }
+            $target = '/ads-detail/'.rawurlencode($row->slug);
+            $data = array_replace($data, [
+                'canonical' => $origin.$target,
+                'title' => $this->short($row->title.' | Worldwide Adverts', 70),
+                'description' => $this->short($row->description ?: $row->title, 155),
+            ]);
+            if ($hub === 'listing') {
+                return array_replace($data, ['status' => 301, 'redirect' => $target]);
+            }
+            $data['content'] = '<main><h1>'.e($row->title).'</h1><p>'.e(strip_tags((string) $row->description)).'</p></main>';
+            return $data;
+        }
+        if ($hub === 'category' && count($parts) === 2) {
+            $category = \App\Models\Category::where('slug', $parts[1])->first();
+            if (! $category) { return $this->missing($data); }
+            return array_replace($data, ['title' => $this->short($category->name.' | Worldwide Adverts', 70)]);
+        }
         if ($path === '/' || $private) {
             return $data;
         }
