@@ -9,7 +9,14 @@ use Illuminate\Support\Str;
 /** The same public taxonomy used by the existing marketplace pages. */
 class PublicMarketplaceService
 {
+    private array $taxonomy = [];
+
     public function categories(string $hub): array
+    {
+        return $this->taxonomy[$hub] ??= $this->loadCategories($hub);
+    }
+
+    private function loadCategories(string $hub): array
     {
         if ($hub === 'books') {
             $names = array_unique(array_merge(config('public_seo.book_genres'), Book::active()->whereNotNull('genre')->distinct()->pluck('genre')->all()));
