@@ -12,13 +12,23 @@ class PublicSeoRenderer
         'twitter:url' => ['name', 'twitter:url'], 'twitter:image' => ['name', 'twitter:image'],
     ];
 
-    public function render(string $template, array $data): string
+    public function render(string $template, array $data, ?string $assetDirectory = null): string
     {
         // Home is byte-for-byte unchanged, including its metadata and existing schema.
         if ($data['path'] === '/') {
             return $template;
         }
         $baseline = $this->baseline($template);
+        // Keep page styling intact while taking optional fonts and the small cookie stylesheet out of the critical path.
+        $template = preg_replace_callback("~<link\\b(?=[^>]*\\brel=[\"']stylesheet[\"'])(?=[^>]*\\bhref=[\"']https://fonts\\.googleapis\\.com/)[^>]*>~i", function ($m) {
+            $preload = preg_replace("~rel=[\"']stylesheet[\"']~i", 'rel="preload" as="style" onload="this.onload=null;this.rel=\'stylesheet\'"', $m[0]);
+            return $preload.'<noscript>'.$m[0].'</noscript>';
+        }, $template);
+        if ($assetDirectory && is_file($assetDirectory.'/cookies.css')) {
+            $css = file_get_contents($assetDirectory.'/cookies.css');
+            $template = preg_replace_callback("~<link\\b(?=[^>]*\\brel=[\"']stylesheet[\"'])(?=[^>]*\\bhref=[\"'][^\"']*/cookies\\.css[\"'])[^>]*>~i", fn () => '<style data-public-cookie-style>'.$css.'</style>', $template);
+        }
+
         $html = preg_replace_callback('~<title>.*?</title>~si', fn () => '<title>'.e($data['title']).'</title>', $template);
         $html = preg_replace('~<link\b(?=[^>]*\brel=["\']canonical["\'])[^>]*>~i', '', $html);
         $html = preg_replace('~<meta\b(?=[^>]*\bname=["\']keywords["\'])[^>]*>~i', '', $html);

@@ -159,6 +159,17 @@ class PublicSeoTest extends TestCase
         $this->assertSame(404, $seo->describe('/services/'.$service->slug)['status']);
     }
 
+    public function test_non_home_fonts_are_non_blocking_with_a_no_script_fallback(): void
+    {
+        $renderer = app(PublicSeoRenderer::class);
+        $template = file_get_contents(base_path('../frontend/public/index.html'));
+        $html = $renderer->render($template, app(PublicSeoService::class)->describe('/books'), base_path('../frontend/public'));
+        $this->assertStringContainsString('rel="preload" as="style"', $html);
+        $this->assertStringContainsString('<noscript>', $html);
+        $this->assertStringContainsString('data-public-cookie-style', $html);
+        $this->assertSame($template, $renderer->render($template, app(PublicSeoService::class)->describe('/'), base_path('../frontend/public')));
+    }
+
     private function advert(array $extra = []): BuySellAdvert
     {
         return BuySellAdvert::forceCreate($extra + [
