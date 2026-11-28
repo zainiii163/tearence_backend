@@ -252,7 +252,7 @@ class BookAdvertController extends Controller
      */
     public function show($slug): JsonResponse
     {
-        $book = Book::with(['user', 'author', 'upsells'])
+        $book = Book::with(['user', 'author', 'upsells'])->active()
             ->where('slug', $slug)
             ->first();
 

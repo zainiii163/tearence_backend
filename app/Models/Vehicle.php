@@ -227,7 +227,7 @@ class Vehicle extends Model
      */
     public function isPublishedOnWebsite(): bool
     {
-        if (!$this->is_active || $this->status !== 'approved') {
+        if ($this->expired_at || $this->sold_at || in_array($this->sale_status, ['sold', 'rented', 'unavailable'], true) || !$this->is_active || $this->status !== 'approved') {
             return false;
         }
 
@@ -243,7 +243,7 @@ class Vehicle extends Model
      */
     public function scopePublished($query)
     {
-        return $query->where('is_active', true)
+        return \App\Support\PublicAdvertVisibility::apply($query)->where('is_active', true)
             ->where('status', 'approved')
             ->where(function ($q) {
                 $q->whereNull('expires_at')
@@ -350,7 +350,7 @@ class Vehicle extends Model
      */
     public function isCurrentlyActive(): bool
     {
-        if (!$this->is_active || $this->status !== 'approved') {
+        if ($this->expired_at || $this->sold_at || in_array($this->sale_status, ['sold', 'rented', 'unavailable'], true) || !$this->is_active || $this->status !== 'approved') {
             return false;
         }
 

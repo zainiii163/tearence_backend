@@ -2,7 +2,7 @@
 
 return [
     'origin' => 'https://worldwideadverts.info',
-    // Only this existing marketplace receives initial HTML in the rendering pilot.
+    // The original Buy & Sell renderer remains in place alongside the other marketplaces.
     'pilot' => 'buy-sell',
     'hubs' => [
         'buy-sell' => 'Buy & Sell', 'classifieds-ads' => 'Classified Ads',
@@ -23,6 +23,8 @@ return [
         'services' => [\App\Models\Service::class, 'services'],
         'books' => [\App\Models\Book::class, 'books'],
     ],
+    'service_aliases' => ['advertising' => 'digital-marketing', 'ppc' => 'google-ads', 'logo-brand-identity' => 'branding', 'logo-icon-design' => 'logo-design', 'logo-redesign' => 'logo-design', 'wordpress-themes' => 'wordpress', 'wordpress-plugins' => 'wordpress', 'wordpress-customization' => 'wordpress', 'ghostwriting' => 'book-writing', 'proofreading' => 'book-editing', 'it-computing' => 'programming-tech', 'marketing-seo' => 'seo', 'photography-video' => 'video-animation'],
+    'book_genres' => ['Fiction', 'Non-Fiction', 'Romance', 'Mystery', 'Sci-Fi', 'Biography', 'History', 'Self-Help', 'Business', 'Programming', 'Fantasy', 'Thriller', 'Education', 'Textbook', 'Children', 'Poetry'],
     'categories' => [
         'buy-sell' => \App\Models\BuySellCategory::class,
         'classifieds-ads' => \App\Models\BuySellCategory::class,

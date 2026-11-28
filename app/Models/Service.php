@@ -148,7 +148,7 @@ class Service extends Model
 
     public function scopeActive(Builder $query): Builder
     {
-        return $query->where('status', 'active');
+        return \App\Support\PublicAdvertVisibility::apply($query)->where('status', 'active');
     }
 
     /**

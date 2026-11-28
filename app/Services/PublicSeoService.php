@@ -9,7 +9,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
 
-/** Public metadata and a small, live Buy & Sell rendering pilot. No customer/session data. */
+/** Public marketplace HTML and metadata. No customer/session data. */
 class PublicSeoService
 {
     public function describe(string $path, array $query = []): array
@@ -75,6 +75,23 @@ class PublicSeoService
         if (($hub === 'item' && count($parts) !== 2) || (in_array($hub, ['buy-sell', 'classifieds-ads'], true) && count($parts) > 1 && (($parts[1] ?? '') !== 'category' || count($parts) !== 3))) {
             return $this->missing($data);
         }
+        $market = app(PublicMarketplaceService::class);
+        if (in_array($hub, ['jobs', 'property', 'vehicles', 'services', 'books'], true)
+            && (count($parts) === 1 || ($hub === 'jobs' && $path === '/jobs/vacancies'))) {
+            $data['content'] = $filtered ? '' : $market->browse($hub);
+            return $data;
+        }
+        if (in_array($hub, ['property', 'vehicles', 'services', 'books'], true) && ($parts[1] ?? '') === 'category') {
+            $category = $market->category($hub, end($parts));
+            if (! $category) { return $this->missing($data); }
+            $data['title'] = $this->short($category['name'].' | '.$hubs[$hub].' | Worldwide Adverts', 70);
+            $data['description'] = $this->short('Browse '.$category['name'].' adverts in '.$hubs[$hub].' on Worldwide Adverts.', 155);
+            $canonicalPath = '/'.$hub.'/category/'.rawurlencode($category['key']);
+            $data['canonical'] = $origin.$canonicalPath;
+            $data['schemas'] = [$this->breadcrumbs([[$hubs[$hub], '/'.$hub], [$category['name'], $canonicalPath]])];
+            $data['content'] = $filtered ? '' : $market->browse($hub, $category);
+            return $data;
+        }
         $listing = null;
         if (($parts[1] ?? '') === 'category' && isset(config('public_seo.categories')[$hub]) && count($parts) >= 3) {
             $class = config('public_seo.categories')[$hub];
@@ -107,7 +124,11 @@ class PublicSeoService
             $data['canonical'] = $origin.$this->listingPath($hub, $listing);
             $data['image'] = $this->image($listing) ?: $data['image'];
             $data['schemas'] = [$this->breadcrumbs([[$hubs[$parent], '/'.$parent], [$listing->title, $this->listingPath($hub, $listing)]])];
-            // Only genuine, visible product offers in the HTML-rendering pilot get offer markup.
+            if ($hub !== 'item') {
+                $data['content'] = $market->detail($hub, $listing);
+                $data['schemas'] = array_merge($data['schemas'], $market->schemas($hub, $listing, $data));
+            }
+            // Only genuine, visible product offers get offer markup.
             if ($hub === 'item') {
                 $data['content'] = $this->listingHtml($listing);
                 if ($listing->item_type === 'for_sale' && is_numeric($listing->price) && $this->image($listing)) {
@@ -142,13 +163,8 @@ class PublicSeoService
         } elseif (Schema::hasColumn($table, 'status')) {
             $q->where('status', 'active');
         }
-        if (Schema::hasColumn($table, 'expired_at')) {
-            $q->whereNull('expired_at');
-        }
-        if (Schema::hasColumn($table, 'expires_at')) {
-            $q->where(fn ($q) => $q->whereNull('expires_at')->orWhere('expires_at', '>', now()));
-        }
-
+        \App\Support\PublicAdvertVisibility::apply($q);
+        if ($class === \App\Models\Book::class) { $q->whereNotNull('slug')->where('slug', '!=', ''); }
         return $q;
     }
 
@@ -195,11 +211,15 @@ class PublicSeoService
         if (! $key) {
             $key = in_array($prefix, ['item', 'property'], true) ? $row->getKey().'-'.Str::slug((string) $row->title) : (string) $row->getKey();
         }
-        return '/'.$prefix.'/'.$key;
+        return '/'.$prefix.'/'.rawurlencode($key);
     }
 
-    private function image(Model $row): ?string
+    public function image(Model $row): ?string
     {
+        if ($row instanceof \App\Models\Job) { return \App\Helpers\MediaUrlHelper::resolve($row->company_logo ?: $row->logo_url); }
+        if ($row instanceof \App\Models\Vehicle) { return $row->main_image_url; }
+        if ($row instanceof \App\Models\Book) { return $row->cover_image ? $row->cover_image_url : null; }
+        if ($row instanceof \App\Models\Service) { return ($row->relationLoaded('media') ? $row->media->firstWhere('type', 'image') : $row->media()->images()->first())?->full_url; }
         $value = $row->cover_image ?? $row->main_image ?? $row->image ?? $row->images ?? $row->additional_images;
         if (is_string($value) && str_starts_with($value, '[')) {
             $value = json_decode($value, true);

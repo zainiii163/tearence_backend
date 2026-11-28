@@ -22,6 +22,11 @@ class PublicSeoRenderer
         $html = preg_replace_callback('~<title>.*?</title>~si', fn () => '<title>'.e($data['title']).'</title>', $template);
         $html = preg_replace('~<link\b(?=[^>]*\brel=["\']canonical["\'])[^>]*>~i', '', $html);
         $html = preg_replace('~<meta\b(?=[^>]*\bname=["\']keywords["\'])[^>]*>~i', '', $html);
+        // The template's old office address/contact URL is not verified. Keep it only on the excluded homepage.
+        $html = preg_replace_callback("~<script\\b[^>]*type=[\"']application/ld\\+json[\"'][^>]*>(.*?)</script>~si", function ($m) {
+            $schema = json_decode($m[1], true);
+            return in_array($schema['@type'] ?? '', ['Organization', 'LocalBusiness'], true) ? '' : $m[0];
+        }, $html);
         $head = '<link rel="canonical" href="'.e($data['canonical']).'">';
         foreach (self::FIELDS as $key => [$attr, $name]) {
             $pattern = '~<meta\b(?=[^>]*\b'.$attr.'=["\']'.preg_quote($name, '~').'["\'])[^>]*>~i';
@@ -53,6 +58,8 @@ class PublicSeoRenderer
             $result[$key] = html_entity_decode($m[1] ?? '', ENT_QUOTES | ENT_HTML5, 'UTF-8');
         }
         preg_match('~<meta\b(?=[^>]*name=["\']keywords["\'])[^>]*content=["\']([^"\']*)~i', $template, $m);
+        preg_match_all("~<script\\b[^>]*type=[\"']application/ld\\+json[\"'][^>]*>(.*?)</script>~si", $template, $scripts);
+        $result['businessSchemas'] = array_values(array_filter(array_map(fn ($json) => json_decode($json, true), $scripts[1]), fn ($schema) => in_array($schema['@type'] ?? '', ['Organization', 'LocalBusiness'], true)));
         $result['keywords'] = html_entity_decode($m[1] ?? '', ENT_QUOTES | ENT_HTML5, 'UTF-8');
         return $result;
     }

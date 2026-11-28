@@ -265,7 +265,7 @@ class Property extends Model
 
     public function scopeActive($query)
     {
-        return $query->where('active', true)
+        return \App\Support\PublicAdvertVisibility::apply($query)->where('active', true)
                     ->where('approved', true);
     }
 

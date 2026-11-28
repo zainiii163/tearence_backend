@@ -32,7 +32,7 @@ class PublicSitemapService
         $group = $m[1];
         $xml = $head.'<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">';
         if ($group === 'pages') {
-            $paths = ['/', ...array_map(fn ($p) => '/'.$p, array_keys(config('public_seo.hubs'))), '/about/about-us', '/about/company', '/help/privacy-policy', '/help/terms-of-use', '/help/ads-policies', '/help/help', '/child-safety-standards', '/partners'];
+            $paths = ['/', ...array_map(fn ($p) => '/'.$p, array_keys(config('public_seo.hubs'))), '/jobs/vacancies', '/about/about-us', '/about/company', '/help/privacy-policy', '/help/terms-of-use', '/help/ads-policies', '/help/help', '/child-safety-standards', '/partners'];
             foreach ($paths as $path) {
                 $xml .= $this->url($origin.$path);
             }
@@ -41,8 +41,10 @@ class PublicSitemapService
                 if ($prefix === 'classifieds-ads') {
                     continue;
                 }
-                // Start with the category routes validated in the rendering pilot.
                 if ($prefix !== 'buy-sell') {
+                    foreach (app(PublicMarketplaceService::class)->categories($prefix) as $category) {
+                        $xml .= $this->url($origin.'/'.$prefix.'/category/'.rawurlencode($category['key']));
+                    }
                     continue;
                 }
                 $model = new $class;

@@ -330,6 +330,8 @@ class PropertyController extends Controller
 
     public function show(Property $property): PropertyResource
     {
+        abort_unless(Property::active()->whereKey($property->getKey())->exists(), 404);
+
         // Track view
         PropertyAnalytic::create([
             'property_id' => $property->id,

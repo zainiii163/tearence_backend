@@ -48,6 +48,117 @@ class PublicSeoTest extends TestCase
         $this->assertSame(404, $seo->describe('/ads-detail/'.$slug)['status']);
     }
 
+    public function test_all_marketplace_hubs_and_categories_have_crawlable_content(): void
+    {
+        $seo = app(PublicSeoService::class);
+        $market = app(\App\Services\PublicMarketplaceService::class);
+        $xml = app(PublicSitemapService::class)->xml('sitemap-categories.xml');
+        foreach (['jobs', 'property', 'vehicles', 'services', 'books'] as $hub) {
+            $data = $seo->describe('/'.$hub);
+            $this->assertSame(200, $data['status']);
+            $this->assertStringContainsString('<h1', $data['content']);
+            $this->assertStringContainsString('Help and safety', $data['content']);
+            foreach (array_slice($market->categories($hub), 0, 2) as $category) {
+                $path = '/'.$hub.'/category/'.rawurlencode($category['key']);
+                $data = $seo->describe($path);
+                $this->assertSame(200, $data['status']);
+                $this->assertStringContainsString(e($category['name']), $data['content']);
+                $this->assertStringContainsString($path, $xml);
+            }
+            $this->assertSame('', $seo->describe('/'.$hub, ['search' => 'a'])['content']);
+        }
+        $this->assertSame(404, $seo->describe('/books/category/unknown-'.Str::uuid())['status']);
+    }
+
+    public function test_job_html_schema_and_sitemap_follow_expiry_and_exclude_examples(): void
+    {
+        $job = \App\Models\Job::forceCreate([
+            'user_id' => \App\Models\Customer::value('customer_id'),
+            'category_id' => \App\Models\JobCategory::value('id'),
+            'title' => 'Cabinet maker', 'slug' => 'cabinet-maker-'.Str::random(12),
+            'description' => 'Build cabinets in our workshop.', 'requirements' => 'Two years of woodworking experience.',
+            'company_logo' => 'https://images.unsplash.com/photo-1519389950473-47ba0277781c',
+            'company_name' => 'Oak Workshop', 'application_email' => 'jobs@oak.example',
+            'work_type' => 'full_time', 'experience_level' => 'mid', 'country' => 'United Kingdom', 'city' => 'York',
+            'status' => 'active', 'is_active' => true, 'expires_at' => now()->addDays(10), 'posted_at' => now()->subDay(),
+            'is_remote' => false, 'remote_available' => false,
+        ]);
+        $seo = app(PublicSeoService::class);
+        $path = $seo->listingPath('jobs', $job);
+        $data = $seo->describe($path);
+        $this->assertStringContainsString('Two years of woodworking experience.', $data['content']);
+        $this->assertSame($job->company_logo, $data['image']);
+        $schema = collect($data['schemas'])->firstWhere('@type', 'JobPosting');
+        $this->assertNotNull($schema);
+        $this->assertSame($job->expires_at->toAtomString(), $schema['validThrough']);
+        $this->assertStringContainsString('Oak Workshop', $data['content']);
+        $this->assertStringContainsString($path, app(PublicSitemapService::class)->xml('sitemap-jobs.xml'));
+        $job->update(['expires_at' => now()->subSecond()]);
+        $this->assertSame(404, $seo->describe($path)['status']);
+        $this->assertStringNotContainsString($path, app(PublicSitemapService::class)->xml('sitemap-jobs.xml'));
+        $job->update(['expires_at' => now()->addDay(), 'title' => 'Demo cabinet maker']);
+        $this->assertSame(404, $seo->describe($path)['status']);
+        $job->update(['title' => 'Cabinet maker', 'slug' => 'ux-designer-c123']);
+        $this->assertNull(collect($seo->describe('/jobs/ux-designer-c123')['schemas'])->firstWhere('@type', 'JobPosting'));
+    }
+
+    public function test_sold_property_is_removed_from_html_and_sitemap(): void
+    {
+        $row = \App\Models\Property::withoutEvents(fn () => \App\Models\Property::forceCreate([
+            'user_id' => \App\Models\User::value('user_id'), 'title' => 'York riverside house',
+            'category' => 'buy', 'property_type' => 'residential', 'country' => 'United Kingdom', 'city' => 'York',
+            'price' => 200000, 'currency' => 'GBP', 'description' => 'A house with a garden.',
+            'cover_image' => 'https://images.unsplash.com/photo-1564013799919-ab600027ffc6',
+            'seller_name' => 'Seller', 'seller_phone' => '123', 'seller_email' => 'seller@example.test',
+            'slug' => 'york-house-'.Str::random(12), 'active' => 1, 'approved' => 1,
+        ]));
+        $seo = app(PublicSeoService::class);
+        $path = $seo->listingPath('property', $row);
+        $this->assertSame(200, $seo->describe($path)['status']);
+        $this->assertStringContainsString(e($row->title), $seo->describe('/property/category/residential')['content']);
+        $row->forceFill(['sold_at' => now(), 'sale_status' => 'sold'])->save();
+        $this->assertSame(404, $seo->describe($path)['status']);
+        $this->assertStringNotContainsString($path, app(PublicSitemapService::class)->xml('sitemap-property.xml'));
+    }
+
+    public function test_non_home_html_drops_unverified_business_details_but_keeps_home_baseline(): void
+    {
+        $template = file_get_contents(base_path('../frontend/public/index.html'));
+        $renderer = app(PublicSeoRenderer::class);
+        $html = $renderer->render($template, app(PublicSeoService::class)->describe('/books'));
+        preg_match_all('~<script type="application/ld\+json"[^>]*>(.*?)</script>~s', $html, $matches);
+        foreach ($matches[1] as $json) {
+            $this->assertNotContains(json_decode($json, true)['@type'], ['Organization', 'LocalBusiness']);
+        }
+        $this->assertCount(2, $renderer->baseline($template)['businessSchemas']);
+    }
+
+    public function test_book_and_service_public_detail_apis_reject_expired_or_pending_ads(): void
+    {
+        $book = \App\Models\Book::forceCreate([
+            'user_id' => \App\Models\User::value('user_id'), 'title' => 'Woodworking handbook',
+            'slug' => 'woodworking-'.Str::random(12), 'description' => 'A practical guide to woodworking.',
+            'price' => 12, 'currency' => 'GBP', 'book_type' => 'non-fiction', 'content_kind' => 'book',
+            'genre' => 'Non-Fiction', 'author_name' => 'Alex', 'country' => 'GB', 'language' => 'en',
+            'format' => 'paperback', 'status' => 'active', 'expires_at' => now()->addDay(),
+            'cover_image' => 'https://images.unsplash.com/photo-1544947950-fa07a98d237f',
+        ]);
+        $seo = app(PublicSeoService::class);
+        $path = $seo->listingPath('books', $book);
+        $this->assertStringContainsString(e($book->title), $seo->describe('/books/category/non-fiction')['content']);
+        $this->assertNotNull(collect($seo->describe($path)['schemas'])->firstWhere('@type', 'Product'));
+        $book->update(['expires_at' => now()->subSecond()]);
+        $this->getJson('/api/v1/books-adverts/'.$book->slug)->assertNotFound();
+        $this->assertSame(404, $seo->describe($path)['status']);
+        $service = \App\Models\Service::forceCreate([
+            'user_id' => \App\Models\Customer::value('customer_id'), 'category_id' => \App\Models\ServiceCategory::value('id'),
+            'title' => 'Cabinet repairs', 'slug' => 'cabinet-repairs-'.Str::random(12), 'description' => 'Repair a cabinet.',
+            'starting_price' => 25, 'country' => 'United Kingdom', 'status' => 'draft',
+        ]);
+        $this->getJson('/api/v1/services/'.$service->id)->assertNotFound();
+        $this->assertSame(404, $seo->describe('/services/'.$service->slug)['status']);
+    }
+
     private function advert(array $extra = []): BuySellAdvert
     {
         return BuySellAdvert::forceCreate($extra + [

@@ -130,7 +130,7 @@ class Job extends Model
     // Scopes
     public function scopeActive($query)
     {
-        $query->where('is_active', true);
+        \App\Support\PublicAdvertVisibility::apply($query)->where('is_active', true);
 
         if (\Schema::hasColumn($this->getTable(), 'status')) {
             $query->where(function ($q) {

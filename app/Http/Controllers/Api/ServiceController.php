@@ -165,6 +165,8 @@ class ServiceController extends Controller
 
     public function show(Service $service): JsonResponse
     {
+        abort_unless(Service::active()->whereKey($service->getKey())->exists(), 404);
+
         $service->load([
             'user', 
             'serviceProvider', 

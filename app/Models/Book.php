@@ -119,7 +119,7 @@ class Book extends Model
      */
     public function scopeActive($query)
     {
-        return $query->where('status', 'active');
+        return \App\Support\PublicAdvertVisibility::apply($query)->where('status', 'active');
     }
 
     /**
