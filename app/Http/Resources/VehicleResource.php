@@ -64,6 +64,7 @@ class VehicleResource extends JsonResource
             
             // Pricing
             'price' => $this->price,
+            'currency' => $this->currency ?: 'USD',
             'price_type' => $this->price_type,
             'negotiable' => $this->negotiable,
             'deposit' => $this->deposit,

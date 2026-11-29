@@ -30,6 +30,64 @@ class MarketplaceQaTest extends TestCase
         return ['Authorization' => 'Bearer '.JWTAuth::fromUser($user)];
     }
 
+    public function test_vehicle_frontend_endpoint_keeps_currency_and_hides_sold_adverts(): void
+    {
+        $headers = $this->auth();
+        $title = 'Volvo delivery truck '.Str::random(10);
+        $this->postJson('/api/v1/vehicles-adverts', [
+            'title' => $title, 'description' => 'A well maintained delivery truck with a tail lift.',
+            'category_id' => \App\Models\VehicleCategory::value('id'),
+            'make_id' => \App\Models\VehicleMake::value('id'), 'model_id' => \App\Models\VehicleModel::value('id'),
+            'advert_type' => 'sale', 'condition' => 'used', 'year' => 2022, 'price' => 25000, 'price_type' => 'fixed',
+            'currency' => 'GBP', 'country' => 'United Kingdom', 'city' => 'York', 'features' => ['Tail lift'],
+        ], $headers)->assertCreated();
+        $vehicle = \App\Models\Vehicle::where('title', $title)->firstOrFail();
+        $this->assertSame('GBP', $vehicle->currency);
+        $this->getJson('/api/v1/vehicles-adverts/'.$vehicle->id)->assertOk()->assertJsonPath('data.title', $title)->assertJsonPath('data.currency', 'GBP');
+        $this->getJson('/api/v1/vehicles-adverts?search='.urlencode($title), $headers)->assertOk()->assertSee($title);
+        $vehicle->forceFill(['sold_at' => now(), 'sale_status' => 'sold'])->save();
+        $this->getJson('/api/v1/vehicles-adverts/'.$vehicle->id)->assertNotFound();
+        $this->getJson('/api/v1/vehicles-adverts?search='.urlencode($title), $headers)->assertOk()->assertDontSee($title);
+    }
+
+    public function test_job_frontend_endpoint_supports_submission_search_and_expiry(): void
+    {
+        $headers = $this->auth();
+        $title = 'Cabinet maker '.Str::random(10);
+        $response = $this->postJson('/api/v1/jobs', [
+            'title' => $title, 'category_id' => \App\Models\JobCategory::value('id'),
+            'description' => 'Construct cabinets and joinery in our York workshop.', 'company_name' => 'Oak Workshop',
+            'country' => 'United Kingdom', 'city' => 'York', 'work_type' => 'full_time', 'experience_level' => 'mid',
+            'application_method' => 'email', 'application_email' => 'jobs@example.test', 'placement' => 'vacancies', 'terms_accepted' => true, 'accurate_info' => true,
+        ], $headers);
+        $this->assertSame(201, $response->status(), $response->getContent());
+        $job = \App\Models\Job::where('title', $title)->firstOrFail();
+        $this->getJson('/api/v1/jobs/public/'.$job->id)->assertOk()->assertJsonPath('data.title', $title);
+        $this->getJson('/api/v1/jobs/public?search='.urlencode($title), $headers)->assertOk()->assertSee($title);
+        $job->forceFill(['expires_at' => now()->subSecond()])->save();
+        $this->getJson('/api/v1/jobs/public/'.$job->id)->assertNotFound();
+        $this->getJson('/api/v1/jobs/public?search='.urlencode($title), $headers)->assertOk()->assertDontSee($title);
+    }
+
+    public function test_buysell_frontend_endpoint_supports_submission_search_and_expiry(): void
+    {
+        $headers = $this->auth();
+        $title = 'Oak dining table '.Str::random(10);
+        $this->postJson('/api/v1/buysell', [
+            'title' => $title, 'description' => 'A solid oak dining table with four matching chairs.',
+            'category_id' => \App\Models\BuySellCategory::value('id'), 'condition' => 'good',
+            'price' => 150, 'currency' => 'GBP', 'country' => 'United Kingdom', 'city' => 'York',
+            'seller_name' => 'Alex', 'seller_email' => 'seller@example.test', 'preferred_contact' => 'email',
+        ], $headers)->assertCreated();
+        $advert = \App\Models\BuySellAdvert::where('title', $title)->firstOrFail();
+        $advert->forceFill(['status' => 'active', 'expires_at' => now()->addDay()])->save();
+        $this->getJson('/api/v1/buysell/'.$advert->id)->assertOk();
+        $this->getJson('/api/v1/buysell?search='.urlencode($title), $headers)->assertOk()->assertSee($title);
+        $advert->forceFill(['expires_at' => now()->subSecond()])->save();
+        $this->getJson('/api/v1/buysell/'.$advert->id)->assertNotFound();
+        $this->getJson('/api/v1/buysell?search='.urlencode($title), $headers)->assertOk()->assertDontSee($title);
+    }
+
     public function test_book_upload_submission_publication_search_and_expiry(): void
     {
         $headers = $this->auth();

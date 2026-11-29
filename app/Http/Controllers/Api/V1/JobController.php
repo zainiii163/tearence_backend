@@ -939,7 +939,8 @@ class JobController extends Controller
             $payload['application_website'] = $request->application_website;
         }
 
-        return JobSchema::filterPayload($payload);
+        // Some installations retain both old and new required column names.
+        return JobSchema::normalizeAdminPayload($payload);
     }
 
     /**
