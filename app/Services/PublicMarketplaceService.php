@@ -101,7 +101,9 @@ class PublicMarketplaceService
         $seo = app(PublicSeoService::class);
         $html = '<main class="page-container py-6"><nav aria-label="Marketplace"><a href="/'.$hub.'">'.e(config('public_seo.hubs.'.$hub)).'</a></nav><h1 class="text-2xl font-bold">'.e($row->title).'</h1>';
         if ($image = $seo->image($row)) {
-            $html .= '<img src="'.e($image).'" alt="'.e($row->title).'" width="640" height="400" fetchpriority="high" decoding="async" class="max-w-full object-contain" style="aspect-ratio:8/5">';
+            $previews = $row instanceof Vehicle ? app(VehicleImageVariants::class)->variants($image) : [];
+            $responsive = isset($previews[480], $previews[960]) ? ' srcset="'.e($previews[480]).' 480w, '.e($previews[960]).' 960w" sizes="(max-width: 1023px) 100vw, 60vw"' : '';
+            $html .= '<img src="'.e($previews[960] ?? $image).'"'.$responsive.' alt="'.e($row->title).'" width="640" height="400" fetchpriority="high" decoding="async" class="max-w-full object-contain" style="aspect-ratio:8/5">';
         }
         $html .= $this->description($row);
         $fields = $hub === 'jobs' ? ['company_name', 'work_type', 'work_mode', 'city', 'country'] : ['city', 'country', 'author_name', 'genre'];
