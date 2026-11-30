@@ -1263,6 +1263,7 @@ class AffiliateController extends Controller
             'tracking_code' => 'nullable|string|max:64',
             'amount' => 'nullable|numeric|min:0',
             'order_id' => 'nullable|string|max:120',
+            'customer_ref' => 'nullable|string|max:120',
             'offer_id' => 'nullable|integer',
         ]);
 
@@ -1341,9 +1342,38 @@ class AffiliateController extends Controller
             }
         }
 
+        $basis = (string) ($offer->commission_basis ?? 'sale');
+        if ($basis === 'coming_soon') {
+            return response()->json([
+                'success' => false,
+                'message' => 'This programme is not open for sales yet',
+            ], 422);
+        }
+
         $orderId = $request->filled('order_id') ? trim((string) $request->input('order_id')) : null;
         if ($orderId === '') {
             $orderId = null;
+        }
+
+        // One-off offers pay once per new subscriber, never on renewals.
+        $customerRef = $request->filled('customer_ref') ? trim((string) $request->input('customer_ref')) : null;
+        if ($basis === 'first_subscription') {
+            if ($customerRef === null || $customerRef === '') {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'customer_ref (the new subscriber) is required for this offer',
+                ], 422);
+            }
+            $alreadyPaid = AffiliateHopConversion::query()
+                ->where('business_affiliate_offer_id', $offer->id)
+                ->where('customer_ref', $customerRef)
+                ->exists();
+            if ($alreadyPaid) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'The one-off commission for this subscriber was already recorded',
+                ], 422);
+            }
         }
 
         if ($orderId !== null) {
@@ -1375,6 +1405,7 @@ class AffiliateController extends Controller
             $offer,
             $code,
             $orderId,
+            $customerRef,
             $saleAmount,
             $commission,
             $commissionType,
@@ -1388,6 +1419,7 @@ class AffiliateController extends Controller
                 'business_affiliate_offer_id' => $offer->id,
                 'tracking_code' => $code,
                 'order_id' => $orderId,
+                'customer_ref' => $customerRef,
                 'sale_amount' => $saleAmount,
                 'commission_amount' => $commission,
                 'commission_type' => $commissionType,
