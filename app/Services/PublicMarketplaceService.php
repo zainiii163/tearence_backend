@@ -140,7 +140,7 @@ class PublicMarketplaceService
         }
         if (in_array($hub, ['vehicles', 'books'], true) && is_numeric($row->price) && $row->price >= 0 && preg_match('/^[A-Z]{3}$/', (string) $row->currency) && $seo->image($row)) {
             // Rental vehicles and courses are not physical product offers.
-            if (($row instanceof Vehicle && $row->price_type !== 'fixed') || ($row instanceof Book && $row->content_kind !== 'book')) { return []; }
+            if (($row instanceof Vehicle && ($row->advert_type !== 'sale' || $row->price_type !== 'fixed')) || ($row instanceof Book && $row->content_kind !== 'book')) { return []; }
             return [['@context' => 'https://schema.org', '@type' => 'Product', 'name' => $row->title,
                 'description' => $data['description'], 'image' => $data['image'], 'url' => $data['canonical'],
                 'offers' => ['@type' => 'Offer', 'url' => $data['canonical'], 'price' => (string) $row->price,

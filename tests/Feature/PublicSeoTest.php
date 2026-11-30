@@ -15,6 +15,19 @@ class PublicSeoTest extends TestCase
 {
     use DatabaseTransactions;
 
+    public function test_fixed_price_rental_vehicles_do_not_claim_to_be_product_sales(): void
+    {
+        $vehicle = new \App\Models\Vehicle([
+            'title' => 'Volvo delivery truck', 'advert_type' => 'rental', 'price_type' => 'fixed',
+            'price' => 150, 'currency' => 'GBP', 'main_image' => 'https://example.com/truck.jpg',
+        ]);
+        $data = ['description' => 'A delivery truck.', 'image' => 'https://example.com/truck.jpg', 'canonical' => 'https://worldwideadverts.info/vehicles/123'];
+        $market = app(\App\Services\PublicMarketplaceService::class);
+        $this->assertSame([], $market->schemas('vehicles', $vehicle, $data));
+        $vehicle->advert_type = 'sale';
+        $this->assertSame('Product', $market->schemas('vehicles', $vehicle, $data)[0]['@type']);
+    }
+
     public function test_missing_legacy_urls_are_404_and_known_aliases_redirect(): void
     {
         $seo = app(PublicSeoService::class);

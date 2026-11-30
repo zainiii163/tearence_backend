@@ -16,6 +16,7 @@ class Kernel extends ConsoleKernel
      */
     protected function schedule(Schedule $schedule)
     {
+        $schedule->command('vehicles:build-previews')->hourly()->withoutOverlapping();
         // Disable expired promo/listing windows (do not hard-delete at 21 days)
         $schedule->command('ads:disable-expired')
                 ->daily()

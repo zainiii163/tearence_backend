@@ -72,6 +72,8 @@ class VehicleResource extends JsonResource
             // Media
             'main_image' => $this->main_image_url,
             'additional_images' => $this->additional_images_urls,
+            'gallery_variants' => collect(array_filter([$this->main_image_url, ...$this->additional_images_urls]))
+                ->mapWithKeys(fn ($url) => [$url => app(\App\Services\VehicleImageVariants::class)->variants($url)])->all(),
             'video_link' => $this->video_link,
             
             // Location

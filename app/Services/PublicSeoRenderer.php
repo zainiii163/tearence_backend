@@ -38,6 +38,12 @@ class PublicSeoRenderer
             return in_array($schema['@type'] ?? '', ['Organization', 'LocalBusiness'], true) ? '' : $m[0];
         }, $html);
         $head = '<link rel="canonical" href="'.e($data['canonical']).'">';
+        if (preg_match('~^/vehicles/[^/]+$~', $data['path'])) {
+            $previews = app(VehicleImageVariants::class)->variants($data['image']);
+            if (isset($previews[480], $previews[960])) {
+                $head .= '<link rel="preload" as="image" href="'.e($previews[960]).'" imagesrcset="'.e($previews[480]).' 480w, '.e($previews[960]).' 960w" imagesizes="(max-width: 1023px) 100vw, 60vw" fetchpriority="high">';
+            }
+        }
         foreach (self::FIELDS as $key => [$attr, $name]) {
             $pattern = '~<meta\b(?=[^>]*\b'.$attr.'=["\']'.preg_quote($name, '~').'["\'])[^>]*>~i';
             $html = preg_replace($pattern, '', $html);
