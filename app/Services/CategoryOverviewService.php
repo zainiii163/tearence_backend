@@ -113,7 +113,8 @@ class CategoryOverviewService
             ],
         ],
         'images' => [
-            'noun' => 'images', 'types' => [], 'tab' => 'ads',
+            'noun' => 'images', 'types' => ['images'], 'tab' => 'commerce',
+            'manage_path' => '/dashboard?tab=commerce&sub=sales&mode=selling',
             'tiles' => [
                 ['Media assets', 'Images and clips', 'stat:listings'], ['Asset views', 'All assets', 'stat:views'],
                 ['Downloads', 'Licences sold or downloaded', 'stat:downloads'], ['Saves', 'Added to favourites', 'stat:saves'],
@@ -142,7 +143,7 @@ class CategoryOverviewService
             ],
         ],
         'investment' => [
-            'noun' => 'opportunities', 'types' => [], 'tab' => 'business',
+            'noun' => 'opportunities', 'types' => ['sponsored'], 'tab' => 'sponsored',
             'tiles' => [
                 ['Opportunities live', 'Businesses for sale', 'stat:listings'], ['Investor interest', 'Enquiries', 'stat:enquiries'],
                 ['Deck views', 'Last 30 days', 'stat:views'],
@@ -171,6 +172,11 @@ class CategoryOverviewService
                 $rows = app(UserAdvertInventoryService::class)->forCustomer($customer)->all()
                     ->whereIn('type', $config['types'])->values();
             }
+            if ($category === 'investment') {
+                $rows = $rows->where('advert_type', 'business')->values();
+                $stats['listings'] = $rows->where('state', 'active')->count();
+                $stats['views'] = (int) $rows->sum(fn ($row) => $row['stats']['views'] ?? 0);
+            }
             $summary = $rows->isNotEmpty() ? app(UserAdvertInventoryService::class)->summary($rows) : [];
 
             $tiles = [];
@@ -185,7 +191,7 @@ class CategoryOverviewService
             return [
                 'category' => $category,
                 'noun' => $config['noun'],
-                'manage_path' => '/dashboard?tab='.$config['tab'],
+                'manage_path' => $config['manage_path'] ?? '/dashboard?tab='.$config['tab'],
                 'tiles' => $tiles,
                 'money' => $this->money($category, $customer, $stats),
                 'rows' => $rows->sortByDesc(fn ($r) => (string) ($r['created_at'] ?? ''))->take(6)->map(fn ($r) => [
@@ -261,24 +267,16 @@ class CategoryOverviewService
         return $money;
     }
 
-    /** Stock images live in images_adverts, owned by the linked users row like books and services. */
+    /** Stock images are owned by the authenticated customer, matching ImagesAdvertController. */
     private function imageStats(Customer $customer): array
     {
-        if (! Schema::hasTable('images_adverts') || ! Schema::hasColumn('images_adverts', 'user_id')) {
-            return [];
-        }
-        $owner = CommunityAuthHelper::usersUserId($customer, false);
-        if (! $owner) {
-            return [];
-        }
-        $q = DB::table('images_adverts')->where('user_id', $owner);
-        $sum = fn (string $col) => Schema::hasColumn('images_adverts', $col) ? (int) (clone $q)->sum($col) : 0;
+        $rows = app(UserAdvertInventoryService::class)->forCustomer($customer)->all()->where('type', 'images');
 
         return [
-            'listings' => (int) (clone $q)->count(),
-            'views' => $sum('views_count'),
-            'downloads' => $sum('downloads_count'),
-            'saves' => $sum('saves_count'),
+            'listings' => $rows->count(),
+            'views' => (int) $rows->sum(fn ($row) => $row['stats']['views'] ?? 0),
+            'downloads' => (int) $rows->sum(fn ($row) => $row['stats']['downloads'] ?? 0),
+            'saves' => (int) $rows->sum(fn ($row) => $row['stats']['saves'] ?? 0),
         ];
     }
 }

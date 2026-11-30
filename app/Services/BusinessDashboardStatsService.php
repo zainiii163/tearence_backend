@@ -5,31 +5,28 @@ namespace App\Services;
 use App\Helpers\MediaUrlHelper;
 use App\Models\AffiliateApplication;
 use App\Models\BusinessAffiliateOffer;
+use App\Models\Customer;
 use App\Models\CustomerBusiness;
 use Carbon\Carbon;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 
 class BusinessDashboardStatsService
 {
+    /** Category aliases share the inventory's table, owner and lifecycle definitions. */
+    private const CATEGORY_TYPES = [
+        'vehicles' => ['vehicles'], 'property' => ['properties'], 'jobs' => ['jobs'],
+        'buy-sell' => ['buy-sell'], 'services' => ['services'], 'books' => ['books'],
+        'software' => ['templates'], 'events' => ['events-venues'], 'funding' => ['funding'],
+        'donations' => ['donations'], 'classifieds' => ['ads'], 'resorts' => ['resorts-travel'],
+        'images' => ['images'], 'investment' => ['sponsored'],
+        'adverts' => ['sponsored', 'featured', 'promoted', 'banners'],
+    ];
+
     /** @var array<string, array{tables: string[], title: string[], image: string[]}> */
     private const CATEGORY_TABLES = [
-        'vehicles' => ['tables' => ['vehicle_adverts', 'vehicles'], 'title' => ['title', 'name', 'vehicle_name'], 'image' => ['main_image', 'image', 'thumbnail', 'cover_image']],
-        'property' => ['tables' => ['property_adverts', 'properties'], 'title' => ['title', 'property_title', 'name'], 'image' => ['main_image', 'cover_image', 'image', 'thumbnail']],
-        'jobs' => ['tables' => ['job_adverts', 'jobs'], 'title' => ['title', 'job_title', 'name'], 'image' => ['company_logo', 'image', 'logo']],
-        'buy-sell' => ['tables' => ['buy_sell_adverts'], 'title' => ['title', 'name'], 'image' => ['main_image', 'image', 'thumbnail']],
-        'services' => ['tables' => ['service_adverts', 'services'], 'title' => ['title', 'service_name', 'name'], 'image' => ['main_image', 'image', 'thumbnail']],
-        'books' => ['tables' => ['book_adverts'], 'title' => ['title', 'book_title', 'name'], 'image' => ['cover_image', 'image', 'thumbnail']],
-        'software' => ['tables' => ['software_adverts'], 'title' => ['title', 'name'], 'image' => ['image', 'logo', 'thumbnail']],
-        'events' => ['tables' => ['event_adverts', 'events'], 'title' => ['title', 'event_name', 'name'], 'image' => ['main_image', 'image', 'cover_image']],
-        'funding' => ['tables' => ['funding_campaigns'], 'title' => ['title', 'campaign_name', 'name'], 'image' => ['cover_image', 'image', 'banner_image']],
-        'donations' => ['tables' => ['donation_campaigns', 'campaigns'], 'title' => ['title', 'campaign_name', 'name'], 'image' => ['cover_image', 'image']],
-        'classifieds' => ['tables' => ['classified_adverts', 'classifieds'], 'title' => ['title', 'name'], 'image' => ['image', 'main_image']],
-        'images' => ['tables' => ['image_adverts', 'stock_images'], 'title' => ['title', 'name'], 'image' => ['image', 'file_path', 'thumbnail']],
-        'resorts' => ['tables' => ['resort_adverts', 'travel_adverts'], 'title' => ['title', 'name'], 'image' => ['main_image', 'cover_image', 'image']],
-        'investment' => ['tables' => ['investment_adverts'], 'title' => ['title', 'name'], 'image' => ['image', 'cover_image']],
-        'stores' => ['tables' => ['store_products', 'customer_store_products'], 'title' => ['title', 'name', 'product_name'], 'image' => ['image', 'main_image', 'thumbnail']],
-        'adverts' => ['tables' => ['sponsored_adverts', 'featured_adverts'], 'title' => ['title', 'headline', 'name'], 'image' => ['image', 'banner_image', 'main_image']],
+        'stores' => ['tables' => ['store_products'], 'title' => ['title', 'name', 'product_name'], 'image' => ['image_url', 'image', 'main_image', 'thumbnail']],
     ];
 
     public function build(string $category, ?int $customerId, ?int $userId): array
@@ -41,12 +38,42 @@ class BusinessDashboardStatsService
         // Affiliate offers created through the API are owned by customer_id (JWT), not users.user_id
         $this->applyAffiliateStats($stats, $customerId ?: $userId);
         $this->applyBusinessProfileStats($stats, $business);
-        $this->applyCategoryListingCount($stats, $category, $customerId, $userId);
+        $customer = $customerId ? Customer::find($customerId) : null;
+        $inventory = app(UserAdvertInventoryService::class);
+        // Never use the caller-supplied users ID as a substitute for a customer.
+        $rows = $customer && isset(self::CATEGORY_TYPES[$category])
+            ? $inventory->forCustomer($customer)->all()->whereIn('type', self::CATEGORY_TYPES[$category])->values()
+            : collect();
+        if ($category === 'investment') {
+            $rows = $rows->where('advert_type', 'business')->values();
+        }
+        $summary = $inventory->summary($rows);
+        $stats['listings'] = $summary['total'];
+        $stats['active_listings'] = $summary['active'];
+        if (in_array($category, ['images', 'investment'], true)) {
+            $stats['views'] = $summary['views'];
+            $stats['saves'] = $summary['saves'];
+            $stats['downloads'] = (int) $rows->sum(fn ($row) => $row['stats']['downloads'] ?? 0);
+        }
+        $trends = $this->buildTrends($rows);
+        $recentListings = $rows->sortByDesc('created_at')->take(8)->map(fn ($row) => [
+            'id' => $row['id'],
+            'title' => $row['title'],
+            'image_url' => $row['image'],
+            'status' => $row['state'],
+            'created_at' => $row['created_at'],
+            'views' => (int) ($row['stats']['views'] ?? 0),
+        ])->values()->all();
 
-        $table = $this->resolveListingTable($category);
-        $trends = $table ? $this->buildTrends($table, $customerId, $userId) : $this->emptyTrends();
-        $recentListings = $table ? $this->fetchRecentListings($table, $category, $customerId, $userId) : [];
-        $performance = $this->buildPerformance($stats, $business, $recentListings);
+        if (! isset(self::CATEGORY_TYPES[$category])) {
+            $this->applyCategoryListingCount($stats, $category, $customerId, $userId);
+            $table = $this->resolveListingTable($category);
+            if ($table && Schema::hasColumn($table, 'is_active')) {
+                $stats['active_listings'] = (int) $this->ownerQuery($table, $customerId, $userId)?->where('is_active', true)->count();
+            }
+            $trends = $table ? $this->buildLegacyTrends($table, $customerId, $userId) : $trends;
+            $recentListings = $table ? $this->fetchRecentListings($table, $category, $customerId, $userId) : [];
+        }
 
         if ($category === 'affiliate') {
             $stats['listings'] = $stats['offers'];
@@ -73,7 +100,7 @@ class BusinessDashboardStatsService
         if ($category !== 'property' && CategoryOverviewService::supports($category)) {
             $overview = app(CategoryOverviewService::class)->build(
                 $category,
-                $customerId ? \App\Models\Customer::find($customerId) : null,
+                $customer,
                 $stats
             );
         }
@@ -84,7 +111,7 @@ class BusinessDashboardStatsService
             'property' => $propertyInsights,
             'stats' => $stats,
             'trends' => $trends,
-            'performance' => $performance,
+            'performance' => $this->buildPerformance($stats, $business, $recentListings),
             'recent_listings' => $recentListings,
             'affiliate_summary' => [
                 'offers' => (int) ($stats['offers'] ?? 0),
@@ -133,7 +160,7 @@ class BusinessDashboardStatsService
 
     private function applyAffiliateStats(array &$stats, ?int $userId): void
     {
-        if (!$userId || !Schema::hasTable('business_affiliate_offers')) {
+        if (! $userId || ! Schema::hasTable('business_affiliate_offers')) {
             return;
         }
 
@@ -166,7 +193,7 @@ class BusinessDashboardStatsService
 
     private function applyBusinessProfileStats(array &$stats, ?CustomerBusiness $business): void
     {
-        if (!$business) {
+        if (! $business) {
             return;
         }
 
@@ -181,7 +208,7 @@ class BusinessDashboardStatsService
     private function applyCategoryListingCount(array &$stats, string $category, ?int $customerId, ?int $userId): void
     {
         $table = $this->resolveListingTable($category);
-        if (!$table) {
+        if (! $table) {
             return;
         }
 
@@ -194,7 +221,7 @@ class BusinessDashboardStatsService
     private function resolveListingTable(string $category): ?string
     {
         $config = self::CATEGORY_TABLES[$category] ?? null;
-        if (!$config) {
+        if (! $config) {
             return null;
         }
 
@@ -209,20 +236,17 @@ class BusinessDashboardStatsService
 
     private function countForOwner(string $table, ?int $customerId, ?int $userId): int
     {
-        $q = DB::table($table);
-        if ($customerId && Schema::hasColumn($table, 'customer_id')) {
-            return (int) $q->where('customer_id', $customerId)->count();
-        }
-        if ($userId && Schema::hasColumn($table, 'user_id')) {
-            return (int) $q->where('user_id', $userId)->count();
-        }
-
-        return 0;
+        return (int) $this->ownerQuery($table, $customerId, $userId)?->count();
     }
 
     private function ownerQuery(string $table, ?int $customerId, ?int $userId)
     {
         $q = DB::table($table);
+        if ($table === 'store_products') {
+            return $customerId && Schema::hasTable('customer_store')
+                ? $q->whereIn('store_id', DB::table('customer_store')->where('customer_id', $customerId)->select('store_id'))
+                : $q->whereRaw('1 = 0');
+        }
         if ($customerId && Schema::hasColumn($table, 'customer_id')) {
             return $q->where('customer_id', $customerId);
         }
@@ -248,14 +272,14 @@ class BusinessDashboardStatsService
         })->values()->all();
     }
 
-    private function buildTrends(string $table, ?int $customerId, ?int $userId): array
+    private function buildLegacyTrends(string $table, ?int $customerId, ?int $userId): array
     {
-        if (!Schema::hasColumn($table, 'created_at')) {
+        if (! Schema::hasColumn($table, 'created_at')) {
             return $this->emptyTrends();
         }
 
         $base = $this->ownerQuery($table, $customerId, $userId);
-        if (!$base) {
+        if (! $base) {
             return $this->emptyTrends();
         }
 
@@ -283,7 +307,7 @@ class BusinessDashboardStatsService
     private function fetchRecentListings(string $table, string $category, ?int $customerId, ?int $userId, int $limit = 8): array
     {
         $base = $this->ownerQuery($table, $customerId, $userId);
-        if (!$base) {
+        if (! $base) {
             return [];
         }
 
@@ -300,9 +324,9 @@ class BusinessDashboardStatsService
 
         foreach ($rows as $row) {
             $arr = (array) $row;
-            $title = $this->pickField($arr, $config['title']) ?: 'Listing #' . ($arr['id'] ?? '');
+            $title = $this->pickField($arr, $config['title']) ?: 'Listing #'.($arr['id'] ?? '');
             $image = $this->resolveRowImage($arr, $config['image']);
-            $status = $this->pickField($arr, ['status', 'listing_status', 'approval_status']) ?: 'active';
+            $status = $this->pickField($arr, ['status', 'listing_status', 'approval_status']) ?: (isset($arr['is_active']) && ! $arr['is_active'] ? 'paused' : 'active');
 
             $items[] = [
                 'id' => $arr['id'] ?? null,
@@ -320,7 +344,7 @@ class BusinessDashboardStatsService
     private function pickField(array $row, array $candidates): ?string
     {
         foreach ($candidates as $key) {
-            if (!empty($row[$key]) && is_scalar($row[$key])) {
+            if (! empty($row[$key]) && is_scalar($row[$key])) {
                 return (string) $row[$key];
             }
         }
@@ -340,7 +364,7 @@ class BusinessDashboardStatsService
                 continue;
             }
             $decoded = is_string($row[$jsonCol]) ? json_decode($row[$jsonCol], true) : $row[$jsonCol];
-            if (!is_array($decoded)) {
+            if (! is_array($decoded)) {
                 continue;
             }
             $first = $decoded[0] ?? null;
@@ -358,9 +382,28 @@ class BusinessDashboardStatsService
         return null;
     }
 
+    private function buildTrends(Collection $rows): array
+    {
+        $counts = $rows->filter(fn ($row) => ! empty($row['created_at']))
+            ->groupBy(fn ($row) => Carbon::parse($row['created_at'])->toDateString())
+            ->map->count();
+
+        return collect(range(6, 0))->map(function (int $daysAgo) use ($counts) {
+            $date = Carbon::today()->subDays($daysAgo);
+
+            return [
+                'date' => $date->toDateString(),
+                'label' => $date->format('M j'),
+                'listings' => (int) ($counts[$date->toDateString()] ?? 0),
+                'views' => 0,
+                'leads' => 0,
+            ];
+        })->values()->all();
+    }
+
     private function buildPerformance(array $stats, ?CustomerBusiness $business, array $recentListings): array
     {
-        $listings = max(1, (int) ($stats['listings'] ?? 0));
+        $listings = max(1, (int) ($stats['active_listings'] ?? 0));
         $views = (int) ($stats['views'] ?? 0);
         $clicks = (int) ($stats['clicks'] ?? 0);
         $leads = (int) ($stats['leads'] ?? 0);
@@ -370,16 +413,16 @@ class BusinessDashboardStatsService
 
         $profileScore = 0;
         if ($business) {
-            if (!empty($business->business_name)) {
+            if (! empty($business->business_name)) {
                 $profileScore += 25;
             }
-            if (!empty($business->business_logo)) {
+            if (! empty($business->business_logo)) {
                 $profileScore += 25;
             }
-            if (!empty($business->business_description) || !empty($business->description)) {
+            if (! empty($business->business_description) || ! empty($business->description)) {
                 $profileScore += 25;
             }
-            if (!empty($business->business_email) || !empty($business->phone)) {
+            if (! empty($business->business_email) || ! empty($business->phone)) {
                 $profileScore += 25;
             }
         }
@@ -400,9 +443,9 @@ class BusinessDashboardStatsService
             [
                 'key' => 'listings',
                 'label' => 'Active listings',
-                'value' => (int) ($stats['listings'] ?? 0),
+                'value' => (int) ($stats['active_listings'] ?? 0),
                 'max' => max($listings, 10),
-                'percent' => min(100, round(((int) ($stats['listings'] ?? 0) / max($listings, 10)) * 100)),
+                'percent' => min(100, round(((int) ($stats['active_listings'] ?? 0) / max($listings, 10)) * 100)),
             ],
             [
                 'key' => 'engagement',

@@ -190,6 +190,16 @@ class UserAdvertInventoryService
             'stats' => ['views' => ['views_count']],
             'view' => '/donations/{id}', 'tab' => 'donations',
         ],
+        'images' => [
+            'label' => 'Image / video', 'table' => 'images_adverts', 'pk' => 'id',
+            'owner' => 'customer', 'owner_column' => 'user_id',
+            'title' => ['title'], 'image' => ['main_image', 'thumbnail'],
+            'active_flag' => ['is_active'],
+            'expires' => [], 'promotions' => [],
+            'stats' => ['views' => ['views_count'], 'saves' => ['saves_count'], 'downloads' => ['downloads_count']],
+            'view' => null, 'tab' => 'commerce',
+            'manage_path' => '/dashboard?tab=commerce&sub=sales&mode=selling',
+        ],
         'templates' => [
             'label' => 'Template', 'table' => 'business_templates', 'pk' => 'id',
             'owner' => 'customer', 'owner_column' => 'user_id',
@@ -410,7 +420,7 @@ class UserAdvertInventoryService
         $expiresAt = $this->firstDate($row, $source['expires'] ?? []);
         $promotion = $this->activePromotion($row, $source['promotions'] ?? []);
 
-        $status = strtolower((string) ($this->firstValue($row, ['status', 'approval_status']) ?? ''));
+        $status = strtolower((string) ($this->firstValue($row, $type === 'images' ? ['verification_status'] : ['status', 'approval_status']) ?? ''));
         $payment = strtolower((string) ($this->firstValue($row, $source['payment'] ?? []) ?? ''));
         $activeFlag = $this->firstValue($row, $source['active_flag'] ?? []);
 
@@ -465,6 +475,7 @@ class UserAdvertInventoryService
             'image' => $this->imageFrom($this->firstValue($row, $source['image'] ?? [])),
             'state' => $state,
             'status_raw' => $status ?: null,
+            'advert_type' => $row['advert_type'] ?? null,
             'created_at' => isset($row['created_at']) ? (string) $row['created_at'] : null,
             'expires_at' => $expiresAt?->toDateString(),
             'days_left' => $daysLeft,
@@ -478,7 +489,7 @@ class UserAdvertInventoryService
             'currency' => $this->firstValue($row, ['currency']) ?: null,
             'stats' => $stats,
             'view_path' => $viewPath,
-            'manage_path' => '/dashboard?tab='.$source['tab'].'&sub=table',
+            'manage_path' => $source['manage_path'] ?? '/dashboard?tab='.$source['tab'].'&sub=table',
             'can_pause' => $canPause,
             'can_renew' => $state === 'expired' && ! empty($row['expired_at']) && AdvertExpiryService::rule($type) !== null,
             'can_mark_sold' => in_array($type, self::SELLABLE_TYPES, true) && in_array($state, ['active', 'paused', 'expired'], true),
