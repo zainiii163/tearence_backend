@@ -10,6 +10,7 @@ class VehicleImageVariantsTest extends TestCase
 {
     public function test_local_previews_preserve_original_and_follow_source_updates(): void
     {
+        config(['filesystems.disks.public.url' => 'https://api.example.test/storage']);
         Storage::fake('public');
         $disk = Storage::disk('public');
         $image = imagecreatetruecolor(1200, 800);
@@ -28,6 +29,10 @@ class VehicleImageVariantsTest extends TestCase
             $this->assertSame(IMAGETYPE_WEBP, $info[2]);
         }
         $this->assertSame($variants, $service->variants($url));
+        $vehicle = new \App\Models\Vehicle(['main_image' => 'vehicles/test.jpg']);
+        $vehicle->setRelation('user', null);
+        $payload = (new \App\Http\Resources\VehicleResource($vehicle))->response()->getData(true);
+        $this->assertSame($variants[480], $payload['data']['gallery_variants'][$url][480]);
         $disk->put('vehicles/test.jpg', $original.'updated');
         clearstatcache();
         $this->assertSame([], $service->variants($url));
