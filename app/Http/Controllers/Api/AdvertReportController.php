@@ -8,6 +8,7 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Validator;
+use Tymon\JWTAuth\Exceptions\JWTException;
 
 class AdvertReportController extends Controller
 {
@@ -44,7 +45,14 @@ class AdvertReportController extends Controller
             ], 422);
         }
 
-        $userId = Auth::id();
+        $user = Auth::user();
+        try {
+            // This public route has no auth middleware to select the JWT guard.
+            $user = Auth::guard('api')->user() ?: $user;
+        } catch (JWTException $exception) {
+            // Guests (including visitors with an expired token) can still report.
+        }
+        $userId = $user?->getAuthIdentifier();
 
         $report = AdvertReport::create([
             'advert_id' => $request->input('advert_id'),
@@ -53,7 +61,7 @@ class AdvertReportController extends Controller
             'advert_title' => $request->input('advert_title'),
             'advert_code' => $request->input('advert_code'),
             'reporter_id' => $userId,
-            'reporter_email' => $request->input('reporter_email') ?: (Auth::user()->email ?? null),
+            'reporter_email' => $request->input('reporter_email') ?: ($user?->email),
             'reason' => $request->input('reason'),
             'severity' => $request->input('severity'),
             'description' => $request->input('description'),
