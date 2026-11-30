@@ -10,6 +10,9 @@ class VehicleImageVariants
     {
         $disk = Storage::disk('public');
         $base = rtrim($disk->url(''), '/').'/';
+        if ($url && ! str_starts_with($url, '/') && ! preg_match('~^[a-z][a-z0-9+.-]*:~i', $url)) {
+            $url = $disk->url($url);
+        }
         if (! $url || ! str_starts_with($url, $base)) {
             return [];
         }

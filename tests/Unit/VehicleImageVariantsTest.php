@@ -29,6 +29,7 @@ class VehicleImageVariantsTest extends TestCase
             $this->assertSame(IMAGETYPE_WEBP, $info[2]);
         }
         $this->assertSame($variants, $service->variants($url));
+        $this->assertSame($variants, $service->variants('vehicles/test.jpg'));
         $vehicle = new \App\Models\Vehicle(['main_image' => 'vehicles/test.jpg']);
         $vehicle->setRelation('user', null);
         $payload = (new \App\Http\Resources\VehicleResource($vehicle))->response()->getData(true);
