@@ -27,6 +27,13 @@ class FeaturedAdvertController extends Controller
     public function siteFeed(Request $request, CrossPromotionFeedService $feed): JsonResponse
     {
         $result = $feed->feed('featured', $request->only(['search', 'country', 'per_page', 'page']));
+        // Opt in only on advert detail pages; homepage responses stay unchanged.
+        if ($request->boolean('image_previews')) {
+            $result['data'] = collect($result['data'])->map(function ($row) {
+                $row['image_variants'] = (object) app(\App\Services\VehicleImageVariants::class)->variants($row['image'] ?? null);
+                return $row;
+            });
+        }
 
         return response()->json([
             'success' => true,

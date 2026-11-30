@@ -19,6 +19,15 @@ class BuildVehiclePreviews extends Command
                 if ($images->variants($url, true)) { $count++; }
             }
         }
+        // Detail-page recommendations can otherwise compete with the main photo.
+        $feed = app(\App\Services\CrossPromotionFeedService::class);
+        for ($page = 1; ; $page++) {
+            $batch = $feed->feed('featured', ['per_page' => 50, 'page' => $page]);
+            foreach ($batch['data'] as $row) {
+                if ($images->variants($row['image'] ?? null, true)) { $count++; }
+            }
+            if ($page >= $batch['last_page']) { break; }
+        }
         $this->info('Prepared previews for '.$count.' vehicle images.');
         return self::SUCCESS;
     }
