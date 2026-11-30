@@ -169,8 +169,7 @@ class CategoryOverviewService
             }
             $rows = collect();
             if ($config['types']) {
-                $rows = app(UserAdvertInventoryService::class)->forCustomer($customer)->all()
-                    ->whereIn('type', $config['types'])->values();
+                $rows = app(UserAdvertInventoryService::class)->forCustomer($customer)->dashboardRows($config['types']);
             }
             if ($category === 'investment') {
                 $rows = $rows->where('advert_type', 'business')->values();
@@ -270,7 +269,7 @@ class CategoryOverviewService
     /** Stock images are owned by the authenticated customer, matching ImagesAdvertController. */
     private function imageStats(Customer $customer): array
     {
-        $rows = app(UserAdvertInventoryService::class)->forCustomer($customer)->all()->where('type', 'images');
+        $rows = app(UserAdvertInventoryService::class)->forCustomer($customer)->dashboardRows(['images']);
 
         return [
             'listings' => $rows->count(),

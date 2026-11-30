@@ -42,7 +42,7 @@ class BusinessDashboardStatsService
         $inventory = app(UserAdvertInventoryService::class);
         // Never use the caller-supplied users ID as a substitute for a customer.
         $rows = $customer && isset(self::CATEGORY_TYPES[$category])
-            ? $inventory->forCustomer($customer)->all()->whereIn('type', self::CATEGORY_TYPES[$category])->values()
+            ? $inventory->forCustomer($customer)->dashboardRows(self::CATEGORY_TYPES[$category])
             : collect();
         if ($category === 'investment') {
             $rows = $rows->where('advert_type', 'business')->values();

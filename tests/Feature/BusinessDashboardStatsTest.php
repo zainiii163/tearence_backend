@@ -284,4 +284,22 @@ class BusinessDashboardStatsTest extends TestCase
         $this->assertSame(0, $payload['stats']['active_listings']);
         $this->assertSame([], $payload['recent_listings']);
     }
+
+    public function test_category_totals_are_not_capped_at_the_inventory_preview_limit(): void
+    {
+        $customer = $this->customer();
+        $linked = $this->linkedUser($customer);
+        $books = [];
+        for ($i = 0; $i < 501; $i++) {
+            $books[] = ['user_id' => $linked->user_id, 'title' => 'Owned title '.$i, 'slug' => (string) Str::uuid(),
+                'description' => 'Test', 'price' => 10, 'book_type' => 'fiction', 'author_name' => 'Author',
+                'country' => 'GB', 'language' => 'en', 'format' => 'ebook', 'status' => 'active',
+                'created_at' => now(), 'updated_at' => now()];
+        }
+        DB::table('books')->insert($books);
+        $payload = app(BusinessDashboardStatsService::class)->build('books', $customer->customer_id, $linked->user_id);
+        $this->assertSame(501, $payload['stats']['listings']);
+        $this->assertSame(501, $payload['stats']['active_listings']);
+        $this->assertSame(501, collect($payload['overview']['tiles'])->firstWhere('label', 'Books live')['value']);
+    }
 }

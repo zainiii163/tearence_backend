@@ -269,6 +269,18 @@ class UserAdvertInventoryService
         return $rows;
     }
 
+    /** Category figures must include every owned row, not just the inventory preview limit. */
+    public function dashboardRows(array $types): Collection
+    {
+        $rows = collect();
+        foreach (array_unique($types) as $type) {
+            if (isset(self::SOURCES[$type])) {
+                $rows = $rows->merge($this->fromSource($type, self::SOURCES[$type], null));
+            }
+        }
+        return $rows;
+    }
+
     public function summary(Collection $rows): array
     {
         $sumStat = fn (string $key) => (int) $rows->sum(fn ($r) => $r['stats'][$key] ?? 0);
@@ -375,7 +387,7 @@ class UserAdvertInventoryService
 
     // ------------------------------------------------------------------
 
-    private function fromSource(string $type, array $source): Collection
+    private function fromSource(string $type, array $source, ?int $limit = 500): Collection
     {
         if (! Schema::hasTable($source['table'])) {
             return collect();
@@ -387,7 +399,8 @@ class UserAdvertInventoryService
                 return collect();
             }
 
-            return $query->orderByDesc($source['pk'])->limit(500)->get()
+            if ($limit !== null) { $query->limit($limit); }
+            return $query->orderByDesc($source['pk'])->get()
                 ->map(fn ($row) => $this->mapRow($type, $source, (array) $row));
         } catch (Throwable $e) {
             report($e);
