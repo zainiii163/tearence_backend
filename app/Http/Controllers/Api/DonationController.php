@@ -63,6 +63,8 @@ class DonationController extends Controller
                 $query->latest('published_at');
         }
 
+        \App\Support\PaidAdvertOrder::apply($query);
+
         $donations = $query->paginate($request->per_page ?? 12);
 
         return response()->json([

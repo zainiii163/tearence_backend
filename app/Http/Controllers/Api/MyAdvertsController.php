@@ -32,6 +32,7 @@ class MyAdvertsController extends Controller
     {
         $request->validate([
             'type' => ['nullable', 'string', 'max:40'],
+            'promotion' => ['nullable', Rule::in(['paid', 'featured', 'promoted', 'sponsored'])],
             'state' => ['nullable', Rule::in(self::STATES)],
             'sort' => ['nullable', Rule::in(self::SORTS)],
             'q' => ['nullable', 'string', 'max:100'],
@@ -45,6 +46,7 @@ class MyAdvertsController extends Controller
 
         $rows = $all
             ->when($request->query('type'), fn ($c, $type) => $c->where('type', $type))
+            ->when($request->query('promotion'), fn ($c, $promotion) => $c->filter(fn ($r) => $r['type'] === $promotion || ($r['promotion_tier'] ?? null) === $promotion || strtolower($r['promotion']['label'] ?? '') === $promotion))
             ->when($request->query('state'), function ($c, $state) {
                 return $state === 'expiring' ? $c->where('expiring_soon', true) : $c->where('state', $state);
             })

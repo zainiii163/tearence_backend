@@ -53,6 +53,8 @@ class FundingProjectController extends Controller
                 $query->latest('published_at');
         }
 
+        \App\Support\PaidAdvertOrder::apply($query);
+
         $projects = $query->paginate($request->per_page ?? 12);
         $projects->getCollection()->each->makeHidden(self::ADMIN_ONLY_FIELDS);
 

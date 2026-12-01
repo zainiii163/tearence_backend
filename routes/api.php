@@ -1192,6 +1192,7 @@ Route::group([
         Route::get('/{id}', [\App\Http\Controllers\Api\VisaScholarshipController::class, 'show'])->whereNumber('id');
     });
 
+    Route::get('/adverts/placements', \App\Http\Controllers\Api\AdvertPlacementController::class)->middleware('throttle:120,1');
     // dashboard
 
     Route::group(['prefix' => 'dashboard', 'middleware' => 'jwt.auth'], function () {
@@ -1202,6 +1203,11 @@ Route::group([
 
         Route::get('/insights', UserInsightsController::class);
 
+        Route::get('/finance/documents', [\App\Http\Controllers\Api\DashboardDocumentsController::class, 'index']);
+        Route::post('/finance/invoices', [\App\Http\Controllers\Api\DashboardDocumentsController::class, 'store']);
+        Route::post('/finance/invoices/{id}/record-payment', [\App\Http\Controllers\Api\DashboardDocumentsController::class, 'recordPayment'])->whereNumber('id');
+        Route::get('/finance/export', [\App\Http\Controllers\Api\DashboardDocumentsController::class, 'csv']);
+        Route::get('/finance/documents/{kind}/{id}', [\App\Http\Controllers\Api\DashboardDocumentsController::class, 'download'])->whereIn('kind', ['payments', 'invoices'])->whereNumber('id');
         Route::get('/finance', [DashboardFinanceController::class, 'show']);
         Route::get('/finance/entries', [DashboardFinanceController::class, 'entries']);
         Route::post('/finance/entries', [DashboardFinanceController::class, 'storeEntry']);
@@ -2402,6 +2408,8 @@ Route::group([
 
         Route::get('/trending-topics', [PromotedAdvertController::class, 'trendingTopics']);
 
+        Route::get('/my-adverts', [PromotedAdvertController::class, 'myAdverts'])->middleware('jwt.auth');
+
         Route::get('/{slug}', [PromotedAdvertController::class, 'show'])->where('slug', '^[a-zA-Z0-9-_]+$');
 
         Route::post('/{slug}/track-click', [PromotedAdvertController::class, 'trackClick'])->where('slug', '^[a-zA-Z0-9-_]+$');
@@ -2426,7 +2434,7 @@ Route::group([
 
             Route::delete('/{id}', [PromotedAdvertController::class, 'destroy'])->where('id', '^[0-9]+$');
 
-            Route::get('/my-adverts', [PromotedAdvertController::class, 'myAdverts']);
+
 
             Route::post('/upload-images', [PromotedAdvertController::class, 'uploadImages']);
 
@@ -3767,15 +3775,23 @@ Route::group([
             Route::delete('/{id}', [\App\Http\Controllers\Api\V1\JobController::class, 'destroy']);
             Route::post('/{id}/save', [\App\Http\Controllers\Api\V1\JobController::class, 'saveJob']);
             
+            Route::get('/applications/{id}/documents', [\App\Http\Controllers\Api\JobApplicationDocumentsController::class, 'index'])->whereNumber('id');
+            Route::post('/applications/{id}/documents', [\App\Http\Controllers\Api\JobApplicationDocumentsController::class, 'store'])->whereNumber('id')->middleware('throttle:20,1');
+            Route::get('/applications/{id}/documents/{documentId}', [\App\Http\Controllers\Api\JobApplicationDocumentsController::class, 'download'])->whereNumber(['id', 'documentId']);
+            Route::get('/applications/{id}/cv', [\App\Http\Controllers\Api\JobApplicationDocumentsController::class, 'cv'])->whereNumber('id');
+            Route::get('/applications/stats', [\App\Http\Controllers\Api\V1\JobApplicationController::class, 'statistics']);
             // Job Applications
             Route::post('/{jobId}/apply', [\App\Http\Controllers\Api\V1\JobApplicationController::class, 'apply']);
             Route::get('/applications', [\App\Http\Controllers\Api\V1\JobApplicationController::class, 'index']);
-            Route::get('/applications/{applicationId}', [\App\Http\Controllers\Api\V1\JobApplicationController::class, 'show']);
+            Route::get('/applications/{applicationId}', [\App\Http\Controllers\Api\V1\JobApplicationController::class, 'show'])->whereNumber('applicationId');
             Route::put('/applications/{applicationId}/status', [\App\Http\Controllers\Api\V1\JobApplicationController::class, 'updateStatus']);
-            Route::get('/applications/stats', [\App\Http\Controllers\Api\V1\JobApplicationController::class, 'statistics']);
+
             Route::get('/my-applications', [\App\Http\Controllers\Api\V1\JobApplicationController::class, 'myApplications']);
             Route::post('/applications/{applicationId}/withdraw', [\App\Http\Controllers\Api\V1\JobApplicationController::class, 'withdraw']);
             
+            Route::get('/seeker-promotions/plans', [\App\Http\Controllers\Api\JobSeekerPromotionController::class, 'plans']);
+            Route::post('/seeker-promotions', [\App\Http\Controllers\Api\JobSeekerPromotionController::class, 'store']);
+            Route::post('/seeker-promotions/{id}/pay', [\App\Http\Controllers\Api\JobSeekerPromotionController::class, 'pay'])->whereNumber('id')->middleware('throttle:payments');
             // Job Seeker Profiles (literal paths before /seekers/{id})
             Route::get('/seekers/my-profile', [\App\Http\Controllers\Api\V1\JobSeekerController::class, 'myProfile']);
             Route::get('/seekers/my-applications', [\App\Http\Controllers\Api\V1\JobSeekerController::class, 'myApplications']);

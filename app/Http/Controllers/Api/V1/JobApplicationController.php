@@ -5,8 +5,8 @@ namespace App\Http\Controllers\Api\V1;
 use App\Http\Controllers\Controller;
 use App\Models\Job;
 use App\Models\JobApplication;
-use Illuminate\Http\Request;
 use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 
 class JobApplicationController extends Controller
@@ -18,7 +18,7 @@ class JobApplicationController extends Controller
     {
         $job = Job::findPublic($jobId);
 
-        if (!$job) {
+        if (! $job) {
             return response()->json([
                 'success' => false,
                 'error' => [
@@ -71,6 +71,7 @@ class JobApplicationController extends Controller
             ->first();
 
         $cvPath = $validated['cv_file'] ?? null;
+
         if (! $cvPath && $seeker && ! empty($seeker->cv_file)) {
             $cvPath = $seeker->cv_file;
         }
@@ -78,6 +79,10 @@ class JobApplicationController extends Controller
         // Prefer storage-relative path when a /storage URL is sent
         if (is_string($cvPath) && preg_match('#/storage/(.+)$#', $cvPath, $m)) {
             $cvPath = $m[1];
+        }
+
+        if (is_string($cvPath) && str_starts_with($cvPath, 'private/')) {
+            abort_unless(str_starts_with($cvPath, 'private/job-cvs/'.$userId.'/') && !str_contains($cvPath, '..'), 422, 'Invalid CV file.');
         }
 
         $application = JobApplication::create([
@@ -89,7 +94,7 @@ class JobApplicationController extends Controller
             'portfolio_link' => $validated['portfolio_link'] ?? null,
             'contact_email' => $validated['contact_email'],
             'contact_phone' => $validated['contact_phone'] ?? ($seeker->phone ?? null),
-            'status' => 'pending',
+            'status' => 'submitted',
             'applied_at' => now(),
         ]);
 
@@ -146,10 +151,10 @@ class JobApplicationController extends Controller
     public function getJobApplications(Request $request, $jobId): JsonResponse
     {
         $job = Job::where('id', $jobId)
-                 ->where('user_id', Auth::id())
-                 ->first();
+            ->where('user_id', Auth::id())
+            ->first();
 
-        if (!$job) {
+        if (! $job) {
             return response()->json([
                 'success' => false,
                 'error' => [
@@ -167,7 +172,7 @@ class JobApplicationController extends Controller
         }
 
         $applications = $query->orderBy('created_at', 'desc')
-                             ->paginate($request->per_page ?? 20);
+            ->paginate(max(1, min(100, (int) $request->input('per_page', 20))));
 
         return response()->json([
             'success' => true,
@@ -187,9 +192,9 @@ class JobApplicationController extends Controller
     public function index(Request $request): JsonResponse
     {
         $query = JobApplication::with(['job', 'user:customer_id,first_name,last_name,avatar', 'jobSeeker'])
-                              ->whereHas('job', function ($q) {
-                                  $q->where('user_id', Auth::id());
-                              });
+            ->whereHas('job', function ($q) {
+                $q->where('user_id', Auth::id());
+            });
 
         // Job filter
         if ($request->job_id) {
@@ -202,7 +207,7 @@ class JobApplicationController extends Controller
         }
 
         $applications = $query->orderBy('created_at', 'desc')
-                             ->paginate($request->per_page ?? 20);
+            ->paginate(max(1, min(100, (int) $request->input('per_page', 20))));
 
         return response()->json([
             'success' => true,
@@ -222,9 +227,9 @@ class JobApplicationController extends Controller
     public function show($id): JsonResponse
     {
         $application = JobApplication::with(['job', 'user:customer_id,first_name,last_name,avatar', 'jobSeeker'])
-                                    ->find($id);
+            ->find($id);
 
-        if (!$application) {
+        if (! $application) {
             return response()->json([
                 'success' => false,
                 'error' => [
@@ -235,7 +240,7 @@ class JobApplicationController extends Controller
         }
 
         // Check if user owns the job or is the applicant
-        if ((int) $application->job->user_id !== (int) Auth::id() && (int) $application->user_id !== (int) Auth::id()) {
+        if ((int) $application->job?->user_id !== (int) Auth::id() && (int) $application->user_id !== (int) Auth::id()) {
             return response()->json([
                 'success' => false,
                 'error' => [
@@ -246,7 +251,7 @@ class JobApplicationController extends Controller
         }
 
         // Mark as viewed if employer is viewing
-        if ((int) $application->job->user_id === (int) Auth::id() && $application->isSubmitted()) {
+        if ((int) $application->job?->user_id === (int) Auth::id() && $application->isSubmitted()) {
             $application->markAsViewed();
         }
 
@@ -263,7 +268,7 @@ class JobApplicationController extends Controller
     {
         $application = JobApplication::with('job')->find($id);
 
-        if (!$application) {
+        if (! $application) {
             return response()->json([
                 'success' => false,
                 'error' => [
@@ -274,7 +279,7 @@ class JobApplicationController extends Controller
         }
 
         // Check if user owns the job
-        if ((int) $application->job->user_id !== (int) Auth::id()) {
+        if ((int) $application->job?->user_id !== (int) Auth::id()) {
             return response()->json([
                 'success' => false,
                 'error' => [
@@ -284,11 +289,13 @@ class JobApplicationController extends Controller
             ], 403);
         }
 
+        abort_if($application->status === 'withdrawn', 422, 'This application has been withdrawn.');
+
         $request->validate([
             'status' => 'required|in:viewed,shortlisted,interview_scheduled,rejected,hired',
-            'employer_notes' => 'nullable|string',
+            'employer_notes' => 'nullable|string|max:5000',
             'next_steps' => 'nullable|string',
-            'interview_date' => 'nullable|required_if:status,interview_scheduled|date|after:today',
+            'interview_date' => 'nullable|required_if:status,interview_scheduled|date|after:now',
             'interview_type' => 'nullable|required_if:status,interview_scheduled|string|in:phone,video,in_person',
             'interview_notes' => 'nullable|string',
         ]);
@@ -301,7 +308,10 @@ class JobApplicationController extends Controller
             'interview_type' => $request->interview_type,
             'interview_notes' => $request->interview_notes,
             'status_updated_at' => now(),
+            'responded_at' => now(),
         ]);
+
+        \App\Models\CustomerNotification::notify((int) $application->user_id, \App\Models\CustomerNotification::TYPE_SELLER_ENQUIRY, 'Your application status is now '.str_replace('_', ' ', $application->status), 'Application update', ['url' => '/dashboard?tab=jobseeker&sub=applications', 'application_id' => $application->id]);
 
         return response()->json([
             'success' => true,
@@ -337,17 +347,17 @@ class JobApplicationController extends Controller
             'applications_by_status' => JobApplication::whereHas('job', function ($q) {
                 $q->where('user_id', Auth::id());
             })->selectRaw('status, COUNT(*) as count')
-              ->groupBy('status')
-              ->get()
-              ->mapWithKeys(function ($item) {
-                return [$item->status => $item->count];
-              }),
+                ->groupBy('status')
+                ->get()
+                ->mapWithKeys(function ($item) {
+                    return [$item->status => $item->count];
+                }),
             'recent_applications' => JobApplication::whereHas('job', function ($q) {
                 $q->where('user_id', Auth::id());
             })->with('job')
-              ->orderBy('created_at', 'desc')
-              ->limit(5)
-              ->get(),
+                ->orderBy('created_at', 'desc')
+                ->limit(5)
+                ->get(),
         ];
 
         return response()->json([
@@ -362,7 +372,7 @@ class JobApplicationController extends Controller
     public function myApplications(Request $request): JsonResponse
     {
         $query = JobApplication::with(['job.category', 'job.user'])
-                              ->where('user_id', Auth::id());
+            ->where('user_id', Auth::id());
 
         // Status filter
         if ($request->status) {
@@ -370,7 +380,7 @@ class JobApplicationController extends Controller
         }
 
         $applications = $query->orderBy('created_at', 'desc')
-                             ->paginate($request->per_page ?? 20);
+            ->paginate(max(1, min(100, (int) $request->input('per_page', 20))));
 
         return response()->json([
             'success' => true,
@@ -390,10 +400,10 @@ class JobApplicationController extends Controller
     public function withdraw($id): JsonResponse
     {
         $application = JobApplication::where('id', $id)
-                                   ->where('user_id', Auth::id())
-                                   ->first();
+            ->where('user_id', Auth::id())
+            ->first();
 
-        if (!$application) {
+        if (! $application) {
             return response()->json([
                 'success' => false,
                 'error' => [

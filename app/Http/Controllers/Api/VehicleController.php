@@ -147,6 +147,8 @@ class VehicleController extends Controller
             $query->orderByRaw('is_top_of_category DESC, is_sponsored DESC, is_featured DESC, is_promoted DESC');
         }
 
+        \App\Support\PaidAdvertOrder::apply($query);
+
         $vehicles = $query->paginate($request->get('per_page', 12));
 
         return new VehicleCollection($vehicles);

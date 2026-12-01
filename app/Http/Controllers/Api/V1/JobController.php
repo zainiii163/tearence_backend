@@ -99,6 +99,8 @@ class JobController extends Controller
         // Featured jobs first
         $query->orderByRaw("CASE WHEN is_featured = 1 AND (featured_until IS NULL OR featured_until > NOW()) THEN 0 ELSE 1 END");
 
+        \App\Support\PaidAdvertOrder::apply($query);
+
         $perPage = min($request->per_page ?? 20, 100);
         $jobs = $query->paginate($perPage);
 
@@ -750,10 +752,14 @@ class JobController extends Controller
 
             // Determine storage path
             $storagePath = $this->getJobStoragePath($type);
-            $filePath = $file->storeAs($storagePath, $fileName, 'public');
+            $disk = $type === 'cv_file' ? 'local' : 'public';
+            if ($type === 'cv_file') {
+                $storagePath = 'private/job-cvs/'.Auth::id();
+            }
+            $filePath = $file->storeAs($storagePath, $fileName, $disk);
 
             // Return file URL
-            $fileUrl = Storage::url($filePath);
+            $fileUrl = $type === 'cv_file' ? $filePath : Storage::url($filePath);
 
             return response()->json([
                 'success' => true,

@@ -157,7 +157,7 @@ class UserAdvertInventoryService
             'expires' => ['promotion_end'],
             'promotions' => [],
             'stats' => ['views' => ['views_count'], 'saves' => ['saves_count'], 'clicks' => ['clicks_count']],
-            'view' => '/promoted-adverts/{slug}', 'tab' => 'sponsored',
+            'view' => '/promoted-adverts/{slug}', 'tab' => 'promoted',
         ],
         'banners' => [
             'label' => 'Banner ad', 'table' => 'banner_ads', 'pk' => 'id',
@@ -278,6 +278,7 @@ class UserAdvertInventoryService
                 $rows = $rows->merge($this->fromSource($type, self::SOURCES[$type], null));
             }
         }
+
         return $rows;
     }
 
@@ -399,7 +400,10 @@ class UserAdvertInventoryService
                 return collect();
             }
 
-            if ($limit !== null) { $query->limit($limit); }
+            if ($limit !== null) {
+                $query->limit($limit);
+            }
+
             return $query->orderByDesc($source['pk'])->get()
                 ->map(fn ($row) => $this->mapRow($type, $source, (array) $row));
         } catch (Throwable $e) {
@@ -489,6 +493,7 @@ class UserAdvertInventoryService
             'state' => $state,
             'status_raw' => $status ?: null,
             'advert_type' => $row['advert_type'] ?? null,
+            'promotion_tier' => $row['promotion_tier'] ?? $row['promotion_type'] ?? $row['upsell_tier'] ?? $row['advert_type'] ?? ($promotion ? strtolower($promotion['label']) : null),
             'created_at' => isset($row['created_at']) ? (string) $row['created_at'] : null,
             'expires_at' => $expiresAt?->toDateString(),
             'days_left' => $daysLeft,

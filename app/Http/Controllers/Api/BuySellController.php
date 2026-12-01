@@ -83,8 +83,8 @@ class BuySellController extends Controller
         }
 
         // Sorting
-        $sortBy = $request->get('sortBy', 'created_at');
-        $sortOrder = $request->get('sortOrder', 'desc');
+        $sortBy = $request->input('sort_by', $request->input('sortBy', 'created_at'));
+        $sortOrder = $request->input('sort_order', $request->input('sortOrder', 'desc'));
         
         if (in_array($sortBy, ['created_at', 'price', 'views_count', 'title'])) {
             $query->orderBy($sortBy, $sortOrder);
@@ -93,6 +93,8 @@ class BuySellController extends Controller
         // Pagination
         $perPage = min($request->get('limit', 20), 50);
         $page = $request->get('page', 1);
+
+        \App\Support\PaidAdvertOrder::apply($query);
 
         $adverts = $query->paginate($perPage, ['*'], 'page', $page);
 

@@ -83,6 +83,7 @@ class AffiliatePostController extends APIController
         $page = $request->get('page', 1);
 
         $total = $query->count();
+        \App\Support\PaidAdvertOrder::apply($query);
         $posts = $query->skip(($page - 1) * $perPage)->take($perPage)->get();
 
         return $this->successResponse([

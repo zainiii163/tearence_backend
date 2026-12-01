@@ -107,6 +107,8 @@ class ImagesAdvertController extends Controller
                 $query->orderBy('created_at', $order);
         }
 
+        \App\Support\PaidAdvertOrder::apply($query);
+
         $images = $query->paginate($request->input('per_page', 24));
 
         return response()->json([

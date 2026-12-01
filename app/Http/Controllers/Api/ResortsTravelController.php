@@ -134,6 +134,8 @@ class ResortsTravelController extends Controller
                 $query->orderBy('created_at', 'desc');
         }
 
+        \App\Support\PaidAdvertOrder::apply($query);
+
         $adverts = $query->paginate($request->input('per_page', 12));
 
         return response()->json([

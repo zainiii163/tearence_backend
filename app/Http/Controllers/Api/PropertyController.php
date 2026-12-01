@@ -170,6 +170,8 @@ class PropertyController extends Controller
                 END
             ")->orderBy('created_at', 'desc');
 
+            \App\Support\PaidAdvertOrder::apply($query);
+
             $properties = $query->paginate($request->get('per_page', 12));
 
             return new PropertyCollection($properties);

@@ -5,8 +5,8 @@ namespace App\Http\Controllers\Api\V1;
 use App\Http\Controllers\Controller;
 use App\Models\JobSeeker;
 use App\Support\JobSeekerSchema;
-use Illuminate\Http\Request;
 use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
@@ -21,15 +21,15 @@ class JobSeekerController extends Controller
     public function index(Request $request): JsonResponse
     {
         $query = JobSeeker::with(['user'])
-                          ->active();
+            ->active();
 
         // Search
         if ($request->search) {
             $query->where(function ($q) use ($request) {
                 $q->where('title', 'LIKE', "%{$request->search}%")
-                  ->orWhere('desired_role', 'LIKE', "%{$request->search}%")
-                  ->orWhere('key_skills', 'LIKE', "%{$request->search}%")
-                  ->orWhere('bio', 'LIKE', "%{$request->search}%");
+                    ->orWhere('desired_role', 'LIKE', "%{$request->search}%")
+                    ->orWhere('key_skills', 'LIKE', "%{$request->search}%")
+                    ->orWhere('bio', 'LIKE', "%{$request->search}%");
             });
         }
 
@@ -66,6 +66,8 @@ class JobSeekerController extends Controller
         // Order by created_at
         $query->orderBy('created_at', 'desc');
 
+        \App\Support\PaidAdvertOrder::apply($query);
+
         $perPage = min($request->per_page ?? 20, 100);
         $seekers = $query->paginate($perPage);
 
@@ -89,10 +91,10 @@ class JobSeekerController extends Controller
     public function show($id): JsonResponse
     {
         $seeker = JobSeeker::with(['user'])
-                          ->active()
-                          ->find($id);
+            ->active()
+            ->find($id);
 
-        if (!$seeker) {
+        if (! $seeker) {
             return response()->json([
                 'success' => false,
                 'error' => [
@@ -120,22 +122,22 @@ class JobSeekerController extends Controller
             'total_seekers' => JobSeeker::active()->count(),
             'remote_available' => JobSeeker::active()->remote()->count(),
             'popular_professions' => JobSeeker::active()
-                                    ->selectRaw('profession, COUNT(*) as count')
-                                    ->groupBy('profession')
-                                    ->orderBy('count', 'desc')
-                                    ->limit(5)
-                                    ->get(),
+                ->selectRaw('profession, COUNT(*) as count')
+                ->groupBy('profession')
+                ->orderBy('count', 'desc')
+                ->limit(5)
+                ->get(),
             'experience_distribution' => JobSeeker::active()
-                                        ->selectRaw('years_of_experience, COUNT(*) as count')
-                                        ->groupBy('years_of_experience')
-                                        ->orderBy('count', 'desc')
-                                        ->get(),
+                ->selectRaw('years_of_experience, COUNT(*) as count')
+                ->groupBy('years_of_experience')
+                ->orderBy('count', 'desc')
+                ->get(),
             'top_locations' => JobSeeker::active()
-                                ->selectRaw('country, city, COUNT(*) as count')
-                                ->groupBy('country', 'city')
-                                ->orderBy('count', 'desc')
-                                ->limit(5)
-                                ->get(),
+                ->selectRaw('country, city, COUNT(*) as count')
+                ->groupBy('country', 'city')
+                ->orderBy('count', 'desc')
+                ->limit(5)
+                ->get(),
         ];
 
         return response()->json([
@@ -183,6 +185,10 @@ class JobSeekerController extends Controller
             'languages_written' => 'nullable|string|max:255',
         ]);
 
+        if ($request->filled('cv_file') && str_starts_with($request->cv_file, 'private/')) {
+            abort_unless(str_starts_with($request->cv_file, 'private/job-cvs/'.Auth::id().'/') && !str_contains($request->cv_file, '..'), 422, 'Invalid CV file.');
+        }
+
         // Check if user already has a profile
         $existingProfile = JobSeeker::where('user_id', Auth::id())->first();
         if ($existingProfile) {
@@ -225,10 +231,10 @@ class JobSeekerController extends Controller
     public function update(Request $request, $id): JsonResponse
     {
         $seeker = JobSeeker::where('id', $id)
-                          ->where('user_id', Auth::id())
-                          ->first();
+            ->where('user_id', Auth::id())
+            ->first();
 
-        if (!$seeker) {
+        if (! $seeker) {
             return response()->json([
                 'success' => false,
                 'error' => [
@@ -238,36 +244,44 @@ class JobSeekerController extends Controller
             ], 404);
         }
 
-        $request->validate([
-            'full_name' => 'sometimes|required|string|max:255',
-            'profession' => 'sometimes|required|string|max:255',
+        $validated = $request->validate([
+            'title' => 'sometimes|required|string|max:200',
             'bio' => 'nullable|string',
-            'profile_photo' => 'nullable|string',
-            'country' => 'sometimes|required|string|max:255',
-            'city' => 'sometimes|required|string|max:255',
-            'state' => 'nullable|string|max:255',
+            'profile_photo' => 'nullable|string|max:255',
+            'cv_file' => 'nullable|string|max:255',
+            'portfolio_link' => 'nullable|string|max:500',
+            'linkedin_url' => 'nullable|string|max:500',
+            'github_url' => 'nullable|string|max:500',
+            'website_url' => 'nullable|string|max:500',
+            'experience_level' => 'nullable|in:entry,junior,mid,senior,executive',
+            'years_of_experience' => 'nullable|integer',
+            'education_level' => 'nullable|in:high_school,diploma,bachelor,master,phd,none',
+            'key_skills' => 'nullable|string',
+            'desired_role' => 'nullable|string',
+            'industries_interested' => 'nullable|string',
+            'salary_expectation_min' => 'nullable|numeric',
+            'salary_expectation_max' => 'nullable|numeric',
+            'salary_currency' => 'nullable|string|size:3',
+            'preferred_work_type' => 'nullable|in:full_time,part_time,contract,temporary,internship,remote,any',
+            'is_remote_available' => 'boolean',
+            'country' => 'sometimes|required|string|max:100',
+            'city' => 'sometimes|required|string|max:100',
             'latitude' => 'nullable|numeric|between:-90,90',
             'longitude' => 'nullable|numeric|between:-180,180',
-            'years_of_experience' => 'sometimes|required|string|in:0-1,1-3,3-5,5-10,10+',
-            'key_skills' => 'nullable|string',
-            'education_level' => 'nullable|string|in:high_school,associate,bachelor,master,doctorate',
-            'education_details' => 'nullable|string',
-            'experience_summary' => 'nullable|string',
-            'desired_role' => 'nullable|string|max:255',
-            'salary_expectation' => 'nullable|string',
-            'work_type_preference' => 'nullable|string|in:Full-time,Part-time,Contract,Freelance',
-            'remote_availability' => 'boolean',
-            'preferred_locations' => 'nullable|array',
-            'preferred_industries' => 'nullable|array',
-            'portfolio_link' => 'nullable|url',
-            'linkedin_link' => 'nullable|url',
-            'github_link' => 'nullable|url',
-            'cv_file' => 'nullable|string',
-            'additional_links' => 'nullable|array',
+            'location_name' => 'nullable|string|max:255',
+            'willing_to_relocate' => 'boolean',
+            'qualifications' => 'nullable|string|max:2000',
+            'preferred_work_locations' => 'nullable|string|max:1000',
+            'languages_spoken' => 'nullable|string|max:255',
+            'languages_written' => 'nullable|string|max:255',
         ]);
 
+        if (! empty($validated['cv_file']) && str_starts_with($validated['cv_file'], 'private/')) {
+            abort_unless(str_starts_with($validated['cv_file'], 'private/job-cvs/'.Auth::id().'/') && !str_contains($validated['cv_file'], '..'), 422, 'Invalid CV file.');
+        }
+
         // Members edit their own profile content; featuring, counters and ownership stay with the platform
-        $seeker->update($request->except(['user_id', 'is_featured', 'views_count']));
+        $seeker->update($validated);
 
         return response()->json([
             'success' => true,
@@ -282,10 +296,10 @@ class JobSeekerController extends Controller
     public function destroy($id): JsonResponse
     {
         $seeker = JobSeeker::where('id', $id)
-                          ->where('user_id', Auth::id())
-                          ->first();
+            ->where('user_id', Auth::id())
+            ->first();
 
-        if (!$seeker) {
+        if (! $seeker) {
             return response()->json([
                 'success' => false,
                 'error' => [
@@ -343,10 +357,10 @@ class JobSeekerController extends Controller
     public function myProfile(): JsonResponse
     {
         $seeker = JobSeeker::with(['applications.job.category'])
-                          ->where('user_id', Auth::id())
-                          ->first();
+            ->where('user_id', Auth::id())
+            ->first();
 
-        if (!$seeker) {
+        if (! $seeker) {
             return response()->json([
                 'success' => true,
                 'has_profile' => false,
@@ -367,8 +381,8 @@ class JobSeekerController extends Controller
     public function myApplications(Request $request): JsonResponse
     {
         $seeker = JobSeeker::where('user_id', Auth::id())->first();
-        
-        if (!$seeker) {
+
+        if (! $seeker) {
             return response()->json([
                 'success' => false,
                 'error' => [
@@ -379,9 +393,9 @@ class JobSeekerController extends Controller
         }
 
         $applications = $seeker->applications()
-                              ->with(['job.category', 'job.user'])
-                              ->orderBy('created_at', 'desc')
-                              ->paginate($request->per_page ?? 20);
+            ->with(['job.category', 'job.user'])
+            ->orderBy('created_at', 'desc')
+            ->paginate($request->per_page ?? 20);
 
         return response()->json([
             'success' => true,
@@ -401,8 +415,8 @@ class JobSeekerController extends Controller
     public function myStatistics(): JsonResponse
     {
         $seeker = JobSeeker::where('user_id', Auth::id())->first();
-        
-        if (!$seeker) {
+
+        if (! $seeker) {
             return response()->json([
                 'success' => false,
                 'error' => [
@@ -422,10 +436,10 @@ class JobSeekerController extends Controller
             'rejected_applications' => $seeker->applications()->where('status', 'rejected')->count(),
             'hired_applications' => $seeker->applications()->where('status', 'hired')->count(),
             'recent_applications' => $seeker->applications()
-                                         ->with('job.category')
-                                         ->orderBy('created_at', 'desc')
-                                         ->limit(5)
-                                         ->get(),
+                ->with('job.category')
+                ->orderBy('created_at', 'desc')
+                ->limit(5)
+                ->get(),
         ];
 
         return response()->json([
@@ -440,8 +454,8 @@ class JobSeekerController extends Controller
     public function contactProfile(Request $request, $id): JsonResponse
     {
         $seeker = JobSeeker::with(['user'])
-                          ->where('is_active', true)
-                          ->findOrFail($id);
+            ->where('is_active', true)
+            ->findOrFail($id);
 
         // Increment contact count if column exists
         $seeker->incrementContacts();

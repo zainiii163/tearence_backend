@@ -13,6 +13,7 @@ use Illuminate\Support\Facades\Auth;
 
 class JobUpsellController extends Controller
 {
+    use \App\Http\Controllers\Concerns\VerifiesClientPayments;
     /**
      * Get upsell pricing
      */
@@ -298,9 +299,11 @@ class JobUpsellController extends Controller
             'transaction_id' => 'nullable|string|max:255',
         ]);
 
-        // In a real implementation, you would process the payment here
-        // For now, we'll just mark it as paid
-        $upsell->markAsPaid($request->transaction_id, $request->payment_method);
+        $verified = $this->verifyClientPaymentOrFail($request, (float) $upsell->price, 'job_upsell_v1', $upsell->getKey(), $upsell->currency ?: 'USD');
+        if ($verified instanceof JsonResponse) {
+            return $verified;
+        }
+        $upsell->markAsPaid($verified['payment_id'], $verified['provider']);
 
         return response()->json([
             'success' => true,

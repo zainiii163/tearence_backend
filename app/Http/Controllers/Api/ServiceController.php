@@ -126,6 +126,8 @@ class ServiceController extends Controller
                 }
             }
 
+            \App\Support\PaidAdvertOrder::apply($query);
+
             $services = $query->paginate($request->per_page ?? 12);
 
             return response()->json([

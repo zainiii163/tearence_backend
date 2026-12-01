@@ -138,6 +138,8 @@ class AffiliateController extends Controller
             $query->orderBy('created_at', 'desc');
         }
 
+        \App\Support\PaidAdvertOrder::apply($query);
+
         $offers = $query->paginate($request->per_page ?? 24);
 
         $offers->getCollection()->transform(function (BusinessAffiliateOffer $offer) {
@@ -235,6 +237,8 @@ class AffiliateController extends Controller
         if (in_array($sort, ['created_at', 'views', 'clicks', 'shares'])) {
             $query->orderBy($sort, $order);
         }
+
+        \App\Support\PaidAdvertOrder::apply($query);
 
         $posts = $query->paginate($request->per_page ?? 12);
 

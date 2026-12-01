@@ -117,6 +117,7 @@ class BookAdvertController extends Controller
 
         // Pagination
         $perPage = $request->input('per_page', 12);
+        \App\Support\PaidAdvertOrder::apply($query);
         $books = $query->paginate($perPage);
 
         return response()->json([

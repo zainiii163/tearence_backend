@@ -96,6 +96,17 @@ class BusinessFinanceService
         return $fromProfile !== '' ? $fromProfile : 'business';
     }
 
+    public function exportTransactions(?string $requestedCategory, ?string $period): Collection
+    {
+        $period = in_array($period, self::PERIODS, true) ? $period : 'this_year';
+        [$from, $to] = $this->periodRange($period);
+        $rows = $this->isBusiness()
+            ? $this->businessTransactions($this->resolveCategory($requestedCategory), $from)
+            : $this->personalTransactions($from);
+
+        return $rows->filter(fn ($t) => $this->inRange($t['date'], $from, $to))->sortByDesc('date')->values();
+    }
+
     public function build(?string $requestedCategory, ?string $period): array
     {
         $category = $this->resolveCategory($requestedCategory);

@@ -152,6 +152,7 @@ class EventsVenuesController extends Controller
         }
 
         $perPage = $request->per_page ?? 12;
+        \App\Support\PaidAdvertOrder::apply($query);
         $adverts = $query->paginate($perPage, ['*'], 'page', $request->page ?? 1);
 
         return response()->json([

@@ -24,12 +24,19 @@ class JobApplication extends Model
         'applied_at',
         'viewed_at',
         'responded_at',
+        'next_steps',
+        'interview_date',
+        'interview_type',
+        'interview_notes',
+        'status_updated_at',
     ];
 
     protected $casts = [
         'viewed_at' => 'datetime',
         'responded_at' => 'datetime',
         'applied_at' => 'datetime',
+        'interview_date' => 'datetime',
+        'status_updated_at' => 'datetime',
     ];
 
     // Relationships
@@ -113,14 +120,16 @@ class JobApplication extends Model
 
     public function getFormattedSalaryAttribute()
     {
-        if (!$this->expected_salary) return 'Not specified';
-        
+        if (! $this->expected_salary) {
+            return 'Not specified';
+        }
+
         $range = explode('-', $this->expected_salary);
         if (count($range) === 2) {
-            return '$' . number_format($range[0]) . ' - $' . number_format($range[1]);
+            return '$'.number_format($range[0]).' - $'.number_format($range[1]);
         }
-        
-        return '$' . number_format($range[0]) . '+';
+
+        return '$'.number_format($range[0]).'+';
     }
 
     // Methods

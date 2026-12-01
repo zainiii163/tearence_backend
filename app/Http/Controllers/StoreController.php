@@ -178,6 +178,7 @@ class StoreController extends APIController
         }
 
         $total = (clone $query)->count();
+        \App\Support\PaidAdvertOrder::apply($query);
         $items = $query->skip($skip)->take($limit)->get();
         $lastPage = max(1, (int) ceil($total / $limit));
 
