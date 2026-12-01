@@ -84,7 +84,7 @@ class PromotedAdvertController extends Controller
             default => $query->orderBy('created_at', 'desc'),
         };
 
-        $promotedAdverts = $query->paginate($request->get('per_page', 12));
+        $promotedAdverts = $query->paginate(max(1, min(100, (int) $request->get('per_page', 12))));
 
         return response()->json([
             'success' => true,
@@ -606,12 +606,12 @@ class PromotedAdvertController extends Controller
     /**
      * Get user's promoted adverts.
      */
-    public function myAdverts(): JsonResponse
+    public function myAdverts(Request $request): JsonResponse
     {
         $myAdverts = PromotedAdvert::where('user_id', Auth::id())
             ->with(['category'])
             ->orderBy('created_at', 'desc')
-            ->paginate($request->get('per_page', 12));
+            ->paginate(max(1, min(100, (int) $request->get('per_page', 12))));
 
         return response()->json([
             'success' => true,

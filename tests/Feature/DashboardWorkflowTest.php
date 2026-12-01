@@ -180,4 +180,9 @@ class DashboardWorkflowTest extends TestCase
         $this->postJson('/api/v1/jobs/'.$job->id.'/apply', ['contact_email' => $applicant->email, 'cv_file' => 'https://api.worldwideadverts.info/storage/private/job-cvs/another-user/cv.pdf'], $this->headers($applicant))->assertStatus(422)->assertJsonPath('message', 'Invalid CV file.');
     }
 
+    public function test_promoted_advert_inventory_accepts_pagination_for_authenticated_owner(): void
+    {
+        $this->getJson('/api/v1/promoted-adverts/my-adverts?per_page=1', $this->headers($this->member()))->assertOk()->assertJsonPath('data.per_page', 1)->assertJsonPath('data.total', 0)->assertJsonPath('data.data', []);
+    }
+
 }
