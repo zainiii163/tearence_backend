@@ -52,7 +52,7 @@ class BuySellUploadController extends Controller
 
             foreach ($images as $index => $image) {
                 // Generate unique filename
-                $filename = 'buysell_' . Str::uuid() . '.' . $image->getClientOriginalExtension();
+                $filename = 'buysell_' . Str::uuid() . '.' . $image->guessExtension();
                 
                 // Store the original image
                 $path = $image->storeAs('buysell-images', $filename, 'public');
@@ -140,7 +140,7 @@ class BuySellUploadController extends Controller
                 'original_name' => $image->getClientOriginalName(),
                 'mime_type' => $image->getMimeType(),
                 'size' => $image->getSize(),
-                'extension' => $image->getClientOriginalExtension(),
+                'extension' => $image->guessExtension(),
             ]);
 
             // Ensure storage directories exist
@@ -152,7 +152,7 @@ class BuySellUploadController extends Controller
             }
 
             // Generate unique filename
-            $filename = 'buysell_' . Str::uuid() . '.' . $image->getClientOriginalExtension();
+            $filename = 'buysell_' . Str::uuid() . '.' . $image->guessExtension();
 
             // Store the original image
             $path = $image->storeAs('buysell-images', $filename, 'public');
@@ -222,7 +222,7 @@ class BuySellUploadController extends Controller
             $video = $request->file('video');
             
             // Generate unique filename
-            $filename = 'buysell_video_' . Str::uuid() . '.' . $video->getClientOriginalExtension();
+            $filename = 'buysell_video_' . Str::uuid() . '.' . $video->guessExtension();
             
             // Store the video
             $path = $video->storeAs('buysell-videos', $filename, 'public');
@@ -230,7 +230,7 @@ class BuySellUploadController extends Controller
             // Create thumbnail from video or use provided thumbnail
             if ($request->hasFile('thumbnail')) {
                 $thumbnailFile = $request->file('thumbnail');
-                $thumbnailFilename = 'buysell_thumb_' . Str::uuid() . '.' . $thumbnailFile->getClientOriginalExtension();
+                $thumbnailFilename = 'buysell_thumb_' . Str::uuid() . '.' . $thumbnailFile->guessExtension();
                 $thumbnailPath = $thumbnailFile->storeAs('buysell-thumbnails', $thumbnailFilename, 'public');
             } else {
                 $thumbnailPath = $this->createVideoThumbnail($video, $filename);

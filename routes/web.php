@@ -47,7 +47,7 @@ Route::get('/favicon-32x32.png', function () {
 
 // Authentication Routes
 Route::get('/login', [AuthenticatedSessionController::class, 'create'])->name('login');
-Route::post('/login', [AuthenticatedSessionController::class, 'store'])->name('login.store');
+Route::post('/login', [AuthenticatedSessionController::class, 'store'])->middleware('throttle:5,1')->name('login.store');
 Route::post('/logout', [AuthenticatedSessionController::class, 'destroy'])->name('logout');
 
 // Registration Routes
@@ -56,7 +56,7 @@ Route::post('/register', [RegisteredUserController::class, 'store']);
 
 // Password Reset Routes
 Route::get('/forgot-password', [PasswordResetController::class, 'showLinkRequestForm'])->name('password.request');
-Route::post('/forgot-password', [PasswordResetController::class, 'sendResetLinkEmail'])->name('password.email');
+Route::post('/forgot-password', [PasswordResetController::class, 'sendResetLinkEmail'])->middleware('throttle:5,1')->name('password.email');
 
 // Email Verification Routes
 Route::get('/email/verify', [EmailVerificationController::class, 'show'])->name('verification.notice');
@@ -65,9 +65,9 @@ Route::post('/email/verification-notification', [EmailVerificationController::cl
 
 // OTP Routes
 Route::get('/otp/send', [OTPController::class, 'show'])->name('otp.send');
-Route::post('/otp/send', [OTPController::class, 'send'])->name('otp.send.post');
+Route::post('/otp/send', [OTPController::class, 'send'])->middleware('throttle:5,1')->name('otp.send.post');
 Route::get('/otp/verify', [OTPController::class, 'show'])->name('otp.verify');
-Route::post('/otp/verify', [OTPController::class, 'verify'])->name('otp.verify.post');
+Route::post('/otp/verify', [OTPController::class, 'verify'])->middleware('throttle:5,1')->name('otp.verify.post');
 
 // Create Ad Routes - commented out due to missing controller
 // Route::get('/create-ad', [CreateAdController::class, 'index'])->name('create.ad');

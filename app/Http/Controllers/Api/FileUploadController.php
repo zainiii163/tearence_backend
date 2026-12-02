@@ -51,7 +51,7 @@ class FileUploadController extends Controller
             }
 
             // Generate unique filename
-            $fileName = time() . '_' . Str::random(10) . '.' . $file->getClientOriginalExtension();
+            $fileName = time() . '_' . Str::random(10) . '.' . $file->guessExtension();
             
             // Determine storage path based on type
             $storagePath = $this->getStoragePath($type, $projectId);
@@ -63,7 +63,7 @@ class FileUploadController extends Controller
                 'name' => $file->getClientOriginalName(),
                 'file_url' => Storage::url($filePath),
                 'file_path' => $filePath,
-                'file_type' => $file->getClientOriginalExtension(),
+                'file_type' => $file->guessExtension(),
                 'file_size' => $file->getSize(),
                 'mime_type' => $file->getMimeType(),
                 'upload_type' => $type,
@@ -344,7 +344,7 @@ class FileUploadController extends Controller
      */
     private function generateSecureFileName($file): string
     {
-        $extension = $file->getClientOriginalExtension();
+        $extension = $file->guessExtension();
         $originalName = pathinfo($file->getClientOriginalName(), PATHINFO_FILENAME);
         
         // Sanitize filename
@@ -394,7 +394,7 @@ class FileUploadController extends Controller
             }
 
             // Generate unique filename
-            $fileName = time() . '_' . Str::random(10) . '.' . $file->getClientOriginalExtension();
+            $fileName = time() . '_' . Str::random(10) . '.' . $file->guessExtension();
             $storagePath = $this->getStoragePath($type);
             $filePath = $file->storeAs($storagePath, $fileName, 'public');
 

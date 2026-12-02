@@ -1,4 +1,9 @@
 <IfModule mod_rewrite.c>
     RewriteEngine On
+    # Deny dotfiles, dependency manifests, backups and executable uploads before routing.
+    RewriteRule (^|/)\.(?!well-known(?:/|$)) - [F,L,NC]
+    RewriteRule (^|/)(?:composer\.(?:json|lock)|package(?:-lock)?\.json|artisan|phpunit\.xml|server\.php)(?:$|/) - [F,L,NC]
+    RewriteRule \.(?:sql|sqlite|bak|old|log|ini|env)(?:$|/) - [F,L,NC]
+    RewriteRule (?:^|/)(?:uploads|storage)/.*\.(?:php[0-9]*|phtml|phar|cgi|pl|py|sh)(?:$|[./]) - [F,L,NC]
     RewriteRule ^(.*)$ public/$1 [L]
 </IfModule>

@@ -156,14 +156,12 @@ class StoreOrderController extends Controller
             }
         }
 
-        $demo = collect(self::demoProducts())->first(function ($p) use ($request) {
-            return ($request->filled('product_slug') && $p['slug'] === $request->input('product_slug'))
-                || ($request->filled('product_id') && (string) $p['id'] === (string) $request->input('product_id'));
-        });
-
-        $title = $product?->title ?: ($demo['title'] ?? $request->input('title') ?: 'Store product');
-        $amount = $product ? (float) $product->price : (float) ($demo['price'] ?? $request->input('amount', 0));
-        $currency = $product?->currency ?: ($demo['currency'] ?? 'USD');
+        if (! $product || ! $product->is_active || ($product->stock !== null && $product->stock < 1)) {
+            return response()->json(['success' => false, 'message' => 'This product is not available for purchase.'], 422);
+        }
+        $title = $product->title;
+        $amount = (float) $product->price;
+        $currency = $product->currency ?: 'USD';
 
         if ($amount < 0.5) {
             return response()->json(['success' => false, 'message' => 'Invalid amount'], 422);
@@ -238,7 +236,8 @@ class StoreOrderController extends Controller
             $request,
             (float) $order->amount,
             'store_order',
-            $order->id
+            $order->id,
+            $order->currency ?: 'USD'
         );
         if ($verified instanceof JsonResponse) {
             return $verified;
@@ -259,7 +258,7 @@ class StoreOrderController extends Controller
             $verified['payment_id'],
             (int) $buyerId,
             $order->seller_id ? (int) $order->seller_id : null,
-            'USD',
+            $order->currency ?: 'USD',
             'Store order payment'
         );
 

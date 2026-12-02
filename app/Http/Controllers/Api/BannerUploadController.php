@@ -126,7 +126,7 @@ class BannerUploadController extends Controller
             $logo = $request->file('logo');
             
             // Generate unique filename
-            $filename = 'logo_' . Str::uuid() . '.' . $logo->getClientOriginalExtension();
+            $filename = 'logo_' . Str::uuid() . '.' . $logo->guessExtension();
             
             // Store the logo
             $path = $logo->storeAs('business-logos', $filename, 'public');
@@ -286,7 +286,7 @@ class BannerUploadController extends Controller
             $video = $request->file('video');
             
             // Generate unique filename
-            $filename = 'video_' . Str::uuid() . '.' . $video->getClientOriginalExtension();
+            $filename = 'video_' . Str::uuid() . '.' . $video->guessExtension();
             
             // Store the video
             $path = $video->storeAs('banner-videos', $filename, 'public');
