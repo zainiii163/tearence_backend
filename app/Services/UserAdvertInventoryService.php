@@ -47,7 +47,7 @@ class UserAdvertInventoryService
         ],
         'job-seekers' => [
             'label' => 'Job search profile', 'table' => 'job_seekers', 'pk' => 'id',
-            'owner' => 'users', 'owner_column' => 'user_id',
+            'owner' => 'customer', 'owner_column' => 'user_id',
             'title' => ['title', 'headline', 'full_name', 'name'], 'image' => [],
             'active_flag' => ['is_active'],
             'expires' => [],
@@ -151,7 +151,7 @@ class UserAdvertInventoryService
         ],
         'promoted' => [
             'label' => 'Promoted advert', 'table' => 'promoted_adverts', 'pk' => 'id',
-            'owner' => 'customer', 'owner_column' => 'user_id',
+            'owner' => 'users', 'owner_column' => 'user_id',
             'title' => ['title'], 'image' => ['main_image'],
             'active_flag' => ['is_active'],
             'expires' => ['promotion_end'],
@@ -192,13 +192,13 @@ class UserAdvertInventoryService
         ],
         'images' => [
             'label' => 'Image / video', 'table' => 'images_adverts', 'pk' => 'id',
-            'owner' => 'customer', 'owner_column' => 'user_id',
+            'owner' => 'users', 'owner_column' => 'user_id',
             'title' => ['title'], 'image' => ['main_image', 'thumbnail'],
             'active_flag' => ['is_active'],
             'expires' => [], 'promotions' => [],
             'stats' => ['views' => ['views_count'], 'saves' => ['saves_count'], 'downloads' => ['downloads_count']],
-            'view' => null, 'tab' => 'commerce',
-            'manage_path' => '/dashboard?tab=commerce&sub=sales&mode=selling',
+            'view' => '/images/{slug}', 'tab' => 'images',
+            'manage_path' => '/dashboard?tab=images',
         ],
         'templates' => [
             'label' => 'Template', 'table' => 'business_templates', 'pk' => 'id',
@@ -250,6 +250,7 @@ class UserAdvertInventoryService
         $clone->usersUserId = CommunityAuthHelper::usersUserId($customer, false);
         $clone->soldKeys = null;
         $clone->shareCounts = null;
+        $clone->verifiedSpend = null;
 
         return $clone;
     }
@@ -413,6 +414,17 @@ class UserAdvertInventoryService
         }
     }
 
+    public function editLegacyClassified(string $id, array $data): bool
+    {
+        $source = self::SOURCES['ads'];
+        $query = $this->ownedQuery('ads', $source);
+        if (!$query || !(clone $query)->where($source['pk'], $id)->exists()) return false;
+        $update = ['title' => strip_tags($data['title'])];
+        if (in_array('description', $this->columns($source['table']), true)) $update['description'] = strip_tags($data['description'] ?? '');
+        $query->where($source['pk'], $id)->update($update);
+        return true;
+    }
+
     private function ownedQuery(string $type, array $source)
     {
         $ownerId = $source['owner'] === 'users' ? $this->usersUserId : $this->customerId;
@@ -426,6 +438,49 @@ class UserAdvertInventoryService
         }
 
         return $query;
+    }
+
+    private ?array $verifiedSpend = null;
+
+    private function spendFor(string $type, string $id): array
+    {
+        if ($this->verifiedSpend === null) {
+            $this->verifiedSpend = [];
+            if (Schema::hasTable('verified_payment_references')) {
+                foreach (DB::table('verified_payment_references')->where('user_id', $this->customerId)->where('status', 'completed')->get(['purchase_type', 'purchase_id', 'amount', 'currency']) as $payment) {
+                    $this->verifiedSpend[(string) $payment->purchase_type.':'.(string) $payment->purchase_id][] = $payment;
+                }
+            }
+        }
+        $aliases = [
+            'ads' => ['listing', 'ad', 'classified'], 'buy-sell' => ['buysell', 'buy_sell', 'buy_sell_advert'],
+            'featured' => ['featured', 'featured_advert'], 'sponsored' => ['sponsored', 'sponsored_advert'],
+            'promoted' => ['promoted', 'promoted_advert'], 'banners' => ['banner', 'banner_advert', 'banner_ad'],
+            'vehicles' => ['vehicle', 'vehicle_advert'], 'properties' => ['property', 'property_advert'],
+            'books' => ['book_advert', 'book_promotion'], 'services' => ['service_promotion', 'service_advert'],
+            'jobs' => ['job_promotion', 'job_listing'], 'images' => ['image_advert', 'image_promotion'],
+        ];
+        $totals = [];
+        foreach (array_unique(array_merge([$type], $aliases[$type] ?? [])) as $alias) {
+            foreach ($this->verifiedSpend[$alias.':'.$id] ?? [] as $payment) {
+                $currency = strtoupper($payment->currency);
+                $totals[$currency] = ($totals[$currency] ?? 0) + (float) $payment->amount;
+            }
+        }
+        return collect($totals)->map(fn ($amount, $currency) => ['currency' => $currency, 'amount' => round($amount, 2)])->values()->all();
+    }
+
+    private function promotionTier(string $type, array $row, ?array $promotion): string
+    {
+        foreach (['sponsored', 'featured', 'promoted'] as $tier) {
+            if (!empty($row['is_'.$tier])) return $tier;
+        }
+        $raw = strtolower((string) ($row['upsell_tier'] ?? $row['promotion_tier'] ?? $row['promotion_type'] ?? $row['advert_type'] ?? ''));
+        if (in_array($raw, ['paid', 'promoted', 'featured', 'sponsored'], true)) return $raw;
+        $aliases = ['plus' => 'paid', 'premium' => 'sponsored', 'promoted_basic' => 'promoted', 'promoted_plus' => 'featured', 'promoted_premium' => 'sponsored', 'network_wide_boost' => 'sponsored', 'network_boost' => 'sponsored'];
+        if (isset($aliases[$raw])) return $aliases[$raw];
+        if ($promotion) return strtolower($promotion['label']);
+        return in_array($type, ['promoted', 'featured', 'sponsored'], true) ? $type : ((!empty($row['is_paid']) || !empty($this->spendFor($type, (string) ($row[self::SOURCES[$type]['pk']] ?? '')))) ? 'paid' : 'free');
     }
 
     private function mapRow(string $type, array $source, array $row): array
@@ -481,6 +536,7 @@ class UserAdvertInventoryService
             $viewPath = str_replace(['{id}', '{slug}'], [(string) $id, (string) $slug], $viewPath);
         }
 
+        $spend = $this->spendFor($type, (string) $id);
         $canPause = ! empty($source['pause']) && in_array($state, ['active', 'paused'], true);
 
         return [
@@ -488,12 +544,16 @@ class UserAdvertInventoryService
             'id' => $id,
             'type' => $type,
             'type_label' => $source['label'],
+            'description' => $type === 'ads' ? ($row['description'] ?? '') : null,
             'title' => $this->firstValue($row, $source['title']) ?: $source['label'].' #'.$id,
             'image' => $this->imageFrom($this->firstValue($row, $source['image'] ?? [])),
             'state' => $state,
             'status_raw' => $status ?: null,
             'advert_type' => $row['advert_type'] ?? null,
-            'promotion_tier' => $row['promotion_tier'] ?? $row['promotion_type'] ?? $row['upsell_tier'] ?? $row['advert_type'] ?? ($promotion ? strtolower($promotion['label']) : null),
+            'promotion_tier' => $this->promotionTier($type, $row, $promotion),
+            'verified_spend' => $spend,
+            'advert_invoice_amount' => $this->firstValue($row, ['sponsorship_price', 'upsell_price', 'promotion_price', 'premium_fee_paid']),
+            'advert_invoice_currency' => $row['promotion_currency'] ?? (count($spend) === 1 ? $spend[0]['currency'] : null),
             'created_at' => isset($row['created_at']) ? (string) $row['created_at'] : null,
             'expires_at' => $expiresAt?->toDateString(),
             'days_left' => $daysLeft,
@@ -507,7 +567,7 @@ class UserAdvertInventoryService
             'currency' => $this->firstValue($row, ['currency']) ?: null,
             'stats' => $stats,
             'view_path' => $viewPath,
-            'manage_path' => $source['manage_path'] ?? '/dashboard?tab='.$source['tab'].'&sub=table',
+            'manage_path' => ($source['manage_path'] ?? '/dashboard?tab='.$source['tab'].'&sub=table').'&owned=1',
             'can_pause' => $canPause,
             'can_renew' => $state === 'expired' && ! empty($row['expired_at']) && AdvertExpiryService::rule($type) !== null,
             'can_mark_sold' => in_array($type, self::SELLABLE_TYPES, true) && in_array($state, ['active', 'paused', 'expired'], true),

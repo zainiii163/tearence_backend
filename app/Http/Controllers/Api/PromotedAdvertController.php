@@ -146,7 +146,7 @@ class PromotedAdvertController extends Controller
         $durationDays = $this->resolvePromoDurationDays($tierKey);
 
         $data['promotion_price'] = $promoAmount;
-        $data['user_id'] = Auth::id();
+        $data['user_id'] = \App\Helpers\CommunityAuthHelper::usersUserId();
         $data['status'] = 'pending';
         $data['is_active'] = false;
         $data['approved_at'] = null;
@@ -284,7 +284,7 @@ class PromotedAdvertController extends Controller
             'promotion_tier' => 'required|in:promoted_basic,promoted_plus,promoted_premium,network_wide_boost',
         ]);
 
-        $ownerIds = array_filter([(int) Auth::id(), (int) \App\Helpers\CommunityAuthHelper::usersUserId(null, false)]);
+        $ownerIds = array_filter([(int) \App\Helpers\CommunityAuthHelper::usersUserId(null, false)]);
         $advert = PromotedAdvert::whereIn('user_id', $ownerIds)->where('page_only', true)->findOrFail($id);
 
         $tierKey = $this->resolveCanonicalPromoTier($validated['promotion_tier'], 'promoted');
@@ -309,7 +309,7 @@ class PromotedAdvertController extends Controller
     {
         $promotedAdvert = PromotedAdvert::findOrFail($id);
 
-        $ownerIds = array_filter([(int) Auth::id(), (int) \App\Helpers\CommunityAuthHelper::usersUserId(null, false)]);
+        $ownerIds = array_filter([(int) \App\Helpers\CommunityAuthHelper::usersUserId(null, false)]);
         if (! in_array((int) $promotedAdvert->user_id, $ownerIds, true)) {
             return response()->json(['success' => false, 'message' => 'Unauthorized'], 403);
         }
@@ -399,7 +399,7 @@ class PromotedAdvertController extends Controller
      */
     public function update(Request $request, int $id): JsonResponse
     {
-        $promotedAdvert = PromotedAdvert::where('user_id', Auth::id())->findOrFail($id);
+        $promotedAdvert = PromotedAdvert::where('user_id', (int) (\App\Helpers\CommunityAuthHelper::usersUserId(null, false) ?? 0))->findOrFail($id);
 
         $validator = Validator::make($request->all(), [
             'title' => 'sometimes|required|string|max:255',
@@ -465,7 +465,7 @@ class PromotedAdvertController extends Controller
      */
     public function destroy(int $id): JsonResponse
     {
-        $promotedAdvert = PromotedAdvert::where('user_id', Auth::id())->findOrFail($id);
+        $promotedAdvert = PromotedAdvert::where('user_id', (int) (\App\Helpers\CommunityAuthHelper::usersUserId(null, false) ?? 0))->findOrFail($id);
         $promotedAdvert->delete();
 
         return response()->json([
@@ -608,7 +608,7 @@ class PromotedAdvertController extends Controller
      */
     public function myAdverts(Request $request): JsonResponse
     {
-        $myAdverts = PromotedAdvert::where('user_id', Auth::id())
+        $myAdverts = PromotedAdvert::where('user_id', (int) (\App\Helpers\CommunityAuthHelper::usersUserId(null, false) ?? 0))
             ->with(['category'])
             ->orderBy('created_at', 'desc')
             ->paginate(max(1, min(100, (int) $request->get('per_page', 12))));

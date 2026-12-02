@@ -134,18 +134,14 @@ class FeaturedAdvertResource extends Resource
                                 Select::make('upsell_tier')
                                     ->required()
                                     ->options([
-                                        'promoted' => 'Promoted (£29.99)',
-                                        'featured' => 'Featured (£59.99)',
-                                        'sponsored' => 'Sponsored (£99.99)',
+                                        'paid' => 'Paid',
+                                        'promoted' => 'Promoted',
+                                        'featured' => 'Featured',
+                                        'sponsored' => 'Sponsored',
                                     ])
                                     ->reactive()
                                     ->afterStateUpdated(fn ($state, callable $set) => 
-                                        $set('upsell_price', match($state) {
-                                            'promoted' => 29.99,
-                                            'featured' => 59.99,
-                                            'sponsored' => 99.99,
-                                            default => 0,
-                                        })
+                                        $set('upsell_price', app(\App\Services\PromoPricingService::class)->priceForTier($state, 'featured'))
                                     ),
                                 
                                 TextInput::make('upsell_price')
@@ -153,7 +149,7 @@ class FeaturedAdvertResource extends Resource
                                     ->step(0.01)
                                     ->minValue(0)
                                     ->maxValue(99999.99)
-                                    ->prefix('£')
+                                    ->prefix('USD')
                                     ->required(),
                             ]),
                     ]),
@@ -332,6 +328,7 @@ class FeaturedAdvertResource extends Resource
             ->filters([
                 Tables\Filters\SelectFilter::make('upsell_tier')
                     ->options([
+                        'paid' => 'Paid',
                         'promoted' => 'Promoted',
                         'featured' => 'Featured',
                         'sponsored' => 'Sponsored',

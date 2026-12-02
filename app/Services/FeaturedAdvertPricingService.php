@@ -10,6 +10,11 @@ class FeaturedAdvertPricingService
      * Pricing configuration for different upsell tiers
      */
     private const PRICING_CONFIG = [
+        FeaturedAdvert::TIER_PAID => [
+            'name' => 'Paid', 'price' => 10, 'currency' => 'USD', 'duration_days' => 15,
+            'priority_score' => 200, 'features' => ['Paid search placement'],
+            'benefits' => ['visibility_multiplier' => 1, 'search_boost' => 200, 'badge_color' => 'blue', 'card_style' => 'standard'],
+        ],
         FeaturedAdvert::TIER_PROMOTED => [
             'name' => 'Promoted',
             'price' => 29.99,

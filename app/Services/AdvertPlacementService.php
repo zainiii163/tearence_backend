@@ -78,6 +78,7 @@ class AdvertPlacementService
                     'href' => $prefix.$hrefId, 'image' => $image, 'main_image' => $image,
                     'price' => $ad->price, 'currency' => $ad->currency ?? 'USD',
                     'country' => $ad->country, 'city' => $ad->city, 'category_name' => $label,
+                    'marketplace_category' => $ad->marketplace_category,
                     'source_label' => $label, 'badge' => ucfirst($tier), 'created_at' => $ad->created_at,
                 ]);
             }
@@ -88,6 +89,7 @@ class AdvertPlacementService
 
     private function tier($ad, string $source): string
     {
+        if ($source === 'featured' && in_array($ad->upsell_tier, ['paid', 'sponsored', 'featured', 'promoted'], true)) return $ad->upsell_tier;
         if (in_array($source, ['sponsored', 'featured', 'promoted'], true)) {
             return $source;
         }

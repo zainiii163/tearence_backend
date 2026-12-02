@@ -554,6 +554,7 @@ class BookAdvertController extends Controller
         }
 
         $book = Book::active()->findOrFail($id);
+        abort_if($book->content_kind === 'advert', 422, 'This is an external book advert. Use its advertiser purchase link.');
         $customerId = Auth::id();
 
         if ((int) $book->user_id === (int) $customerId) {

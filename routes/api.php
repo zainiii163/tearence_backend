@@ -1193,10 +1193,18 @@ Route::group([
     });
 
     Route::get('/adverts/placements', \App\Http\Controllers\Api\AdvertPlacementController::class)->middleware('throttle:120,1');
+    Route::get('/members/owner-links', [\App\Http\Controllers\Api\MemberSocialController::class, 'owner']);
+    Route::get('/members/{id}', [\App\Http\Controllers\Api\MemberSocialController::class, 'show'])->whereNumber('id');
+
     // dashboard
 
     Route::group(['prefix' => 'dashboard', 'middleware' => 'jwt.auth'], function () {
 
+        Route::get('/advert-draft', [\App\Http\Controllers\Api\WorkspaceAdvertDraftController::class, 'status']);
+        Route::post('/advert-draft', \App\Http\Controllers\Api\WorkspaceAdvertDraftController::class)->middleware('throttle:5,1');
+        Route::get('/orders', \App\Http\Controllers\Api\DashboardOrdersController::class);
+        Route::get('/social-profile', [\App\Http\Controllers\Api\MemberSocialController::class, 'mine']);
+        Route::put('/social-profile', [\App\Http\Controllers\Api\MemberSocialController::class, 'update']);
         Route::get('/user', [DashboardController::class, 'userDashboard']);
 
         Route::get('/admin', [DashboardController::class, 'adminDashboard']);
@@ -1214,6 +1222,7 @@ Route::group([
         Route::put('/finance/entries/{id}', [DashboardFinanceController::class, 'updateEntry'])->whereNumber('id');
         Route::delete('/finance/entries/{id}', [DashboardFinanceController::class, 'destroyEntry'])->whereNumber('id');
         Route::put('/finance/budget', [DashboardFinanceController::class, 'updateBudget']);
+        Route::put('/adverts/legacy/{id}', [MyAdvertsController::class, 'editLegacy'])->whereNumber('id');
         Route::get('/adverts', [MyAdvertsController::class, 'index']);
         Route::get('/performance', [\App\Http\Controllers\Api\DashboardPerformanceController::class, 'show']);
         Route::post('/adverts/{type}/{id}/sold', [\App\Http\Controllers\Api\DashboardPerformanceController::class, 'markSold'])
@@ -3681,6 +3690,7 @@ Route::group([
 
         Route::get('/stats', [BuySellController::class, 'stats']);
 
+        Route::put('/adverts/legacy/{id}', [MyAdvertsController::class, 'editLegacy'])->whereNumber('id');
         Route::get('/adverts', [BuySellController::class, 'index']);
 
         Route::get('/adverts/{id}', [BuySellController::class, 'show']);
@@ -3863,7 +3873,8 @@ Route::group([
 
         Route::group(['middleware' => ['developer.key', 'throttle:60,1']], function () {
             Route::get('/me', [DeveloperController::class, 'me']);
-            Route::get('/adverts', [MyAdvertsController::class, 'index']);
+            Route::put('/adverts/legacy/{id}', [MyAdvertsController::class, 'editLegacy'])->whereNumber('id');
+        Route::get('/adverts', [MyAdvertsController::class, 'index']);
             Route::get('/adverts/categories', [BuySellController::class, 'categories']);
             Route::post('/adverts', [BuySellController::class, 'store'])->middleware('verified.to.post');
             Route::put('/adverts/{id}', [BuySellController::class, 'update']);

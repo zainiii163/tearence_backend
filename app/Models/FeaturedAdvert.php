@@ -22,6 +22,7 @@ class FeaturedAdvert extends Model
         'listing_id',
         'customer_id',
         'category_id',
+        'marketplace_category',
         'country_id',
         'title',
         'slug',
@@ -81,6 +82,7 @@ class FeaturedAdvert extends Model
     /**
      * Upsell tier constants
      */
+    const TIER_PAID = 'paid';
     const TIER_PROMOTED = 'promoted';
     const TIER_FEATURED = 'featured';
     const TIER_SPONSORED = 'sponsored';
@@ -369,6 +371,7 @@ class FeaturedAdvert extends Model
     public function getUpsellTierDisplayName(): string
     {
         $names = [
+            self::TIER_PAID => 'Paid',
             self::TIER_PROMOTED => 'Promoted',
             self::TIER_FEATURED => 'Featured',
             self::TIER_SPONSORED => 'Sponsored',

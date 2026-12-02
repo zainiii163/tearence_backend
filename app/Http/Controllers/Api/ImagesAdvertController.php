@@ -178,7 +178,7 @@ class ImagesAdvertController extends Controller
             'is_verified_creator' => 'boolean',
         ]);
 
-        $validated['user_id'] = Auth::id();
+        $validated['user_id'] = \App\Helpers\CommunityAuthHelper::usersUserId();
         $validated['verification_status'] = 'pending';
         $validated['currency'] = $validated['currency'] ?? 'GBP';
         $validated['has_model_release'] = $validated['has_model_release'] ?? false;
@@ -227,7 +227,7 @@ class ImagesAdvertController extends Controller
 
     public function update(Request $request, $id)
     {
-        $image = ImagesAdvert::where('user_id', Auth::id())->findOrFail($id);
+        $image = ImagesAdvert::where('user_id', (int) (\App\Helpers\CommunityAuthHelper::usersUserId(null, false) ?? 0))->findOrFail($id);
 
         $validated = $request->validate([
             'title' => 'sometimes|string|max:255',
@@ -290,7 +290,7 @@ class ImagesAdvertController extends Controller
 
         // Owners can delete their own; admins can delete any
         if (! ($user && ($user->is_super_admin || $user->can_manage_listings || $user->can_manage_dashboard))) {
-            $query->where('user_id', Auth::id());
+            $query->where('user_id', (int) (\App\Helpers\CommunityAuthHelper::usersUserId(null, false) ?? 0));
         }
 
         $image = $query->findOrFail($id);
@@ -305,7 +305,7 @@ class ImagesAdvertController extends Controller
     public function myImages(Request $request)
     {
         $images = ImagesAdvert::with(['verifier'])
-            ->where('user_id', Auth::id())
+            ->where('user_id', (int) (\App\Helpers\CommunityAuthHelper::usersUserId(null, false) ?? 0))
             ->orderBy('created_at', 'desc')
             ->paginate($request->input('per_page', 24));
 

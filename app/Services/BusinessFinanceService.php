@@ -841,7 +841,7 @@ class BusinessFinanceService
             return [];
         }
 
-        $owned = fn () => DB::table('images_adverts')->where('user_id', $this->customerId)->where('is_active', true);
+        $owned = fn () => DB::table('images_adverts')->where('user_id', $this->usersUserId)->where('is_active', true);
         $metrics = [
             $this->metric('active', 'Images listed', $owned()->count()),
             $this->metric('downloads', 'Downloads', $owned()->sum('downloads_count'), 'count', 'All time'),

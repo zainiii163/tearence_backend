@@ -144,6 +144,7 @@ class FeaturedAdvertController extends Controller
     {
         $validated = $request->validate([
             'listing_id' => 'nullable|exists:listing,listing_id',
+            'category_id' => 'nullable|regex:/^[a-zA-Z0-9_-]{1,60}$/',
             'title' => 'required|string|max:255',
             'description' => 'nullable|string|max:5000',
             'price' => 'nullable|numeric|min:0|max:999999.99',
@@ -156,12 +157,12 @@ class FeaturedAdvertController extends Controller
             'contact_name' => 'required|string|max:255',
             'contact_email' => 'required|email|max:255',
             'contact_phone' => 'nullable|string|max:50',
-            'website' => 'nullable|url|max:255',
+            'website' => 'nullable|url:http,https|max:255',
             'country' => 'required|string|max:100',
             'city' => 'required|string|max:100',
             'latitude' => 'nullable|numeric|between:-90,90',
             'longitude' => 'nullable|numeric|between:-180,180',
-            'upsell_tier' => ['required', Rule::in(FeaturedAdvert::TIER_PROMOTED, FeaturedAdvert::TIER_FEATURED, FeaturedAdvert::TIER_SPONSORED)],
+            'upsell_tier' => ['required', Rule::in(FeaturedAdvert::TIER_PAID, FeaturedAdvert::TIER_PROMOTED, FeaturedAdvert::TIER_FEATURED, FeaturedAdvert::TIER_SPONSORED)],
             'upsell_price' => 'nullable|numeric|min:0|max:99999.99',
             'starts_at' => 'nullable|date',
             'expires_at' => 'nullable|date',
@@ -177,7 +178,9 @@ class FeaturedAdvertController extends Controller
         }
 
         // Get category from listing if provided, otherwise from category_id field
-        $categoryId = null;
+        $categoryKey = $validated['category_id'] ?? null;
+        $categoryId = $categoryKey ? Category::query()->where(function ($q) use ($categoryKey) { if (ctype_digit((string) $categoryKey)) $q->where('category_id', $categoryKey); else $q->where('slug', $categoryKey); })->value('category_id') : null;
+        $validated['marketplace_category'] = $categoryKey;
         if (!empty($validated['listing_id'])) {
             $listing = Listing::find($validated['listing_id']);
             if ($listing) {
@@ -411,22 +414,16 @@ class FeaturedAdvertController extends Controller
 
         // Check ownership
         $customer = Auth::guard('api')->user();
-        if (!$customer || $featuredAdvert->customer_id !== $customer->customer_id) {
+        if (!$customer || (int) $featuredAdvert->customer_id !== (int) $customer->customer_id) {
             return response()->json([
                 'success' => false,
                 'message' => 'Unauthorized. You can only update your own featured adverts.'
             ], 403);
         }
 
-        // Don't allow edits if payment is completed and advert is active
-        if ($featuredAdvert->payment_status === FeaturedAdvert::PAYMENT_PAID && $featuredAdvert->isCurrentlyActive()) {
-            return response()->json([
-                'success' => false,
-                'message' => 'Cannot edit an active featured advert. Please contact support.'
-            ], 403);
-        }
-
+        // Owners may edit content; billing, promotion tier and expiry remain platform-controlled.
         $validated = $request->validate([
+            'category_id' => 'nullable|regex:/^[a-zA-Z0-9_-]{1,60}$/',
             'title' => 'sometimes|required|string|max:255',
             'description' => 'nullable|string|max:5000',
             'price' => 'nullable|numeric|min:0|max:999999.99',
@@ -439,16 +436,15 @@ class FeaturedAdvertController extends Controller
             'contact_name' => 'sometimes|required|string|max:255',
             'contact_email' => 'sometimes|required|email|max:255',
             'contact_phone' => 'nullable|string|max:50',
-            'website' => 'nullable|url|max:255',
+            'website' => 'nullable|url:http,https|max:255',
             'country' => 'sometimes|required|string|max:100',
             'city' => 'sometimes|required|string|max:100',
             'latitude' => 'nullable|numeric|between:-90,90',
             'longitude' => 'nullable|numeric|between:-180,180',
-            'upsell_tier' => ['sometimes', 'required', Rule::in(FeaturedAdvert::TIER_PROMOTED, FeaturedAdvert::TIER_FEATURED, FeaturedAdvert::TIER_SPONSORED)],
-            'upsell_price' => 'sometimes|required|numeric|min:0|max:99999.99',
-            'starts_at' => 'sometimes|required|date|after_or_equal:today',
-            'expires_at' => 'sometimes|required|date|after:starts_at',
+            'upsell_tier' => ['sometimes', 'required', Rule::in(FeaturedAdvert::TIER_PAID, FeaturedAdvert::TIER_PROMOTED, FeaturedAdvert::TIER_FEATURED, FeaturedAdvert::TIER_SPONSORED)],
         ]);
+
+        abort_if(isset($validated['upsell_tier']) && $validated['upsell_tier'] !== $featuredAdvert->upsell_tier, 422, 'Create a new promotion to change the advert tier.');
 
         // Update country ID if country changed
         if (isset($validated['country'])) {
@@ -456,6 +452,11 @@ class FeaturedAdvertController extends Controller
             $validated['country_id'] = $country ? $country->country_id : null;
         }
 
+        if (array_key_exists('category_id', $validated)) {
+            $key = $validated['category_id'];
+            $validated['marketplace_category'] = $key;
+            $validated['category_id'] = $key ? Category::query()->where(ctype_digit((string) $key) ? 'category_id' : 'slug', $key)->value('category_id') : null;
+        }
         $featuredAdvert->update($validated);
 
         return response()->json([
@@ -476,7 +477,7 @@ class FeaturedAdvertController extends Controller
         $customer = Auth::guard('api')->user();
         $user = Auth::guard('api')->user();
         
-        if ((!$customer || $featuredAdvert->customer_id !== $customer->customer_id) && !$user) {
+        if ((!$customer || (int) $featuredAdvert->customer_id !== (int) $customer->customer_id) && !$user) {
             return response()->json([
                 'success' => false,
                 'message' => 'Unauthorized.'
