@@ -106,6 +106,7 @@ use App\Http\Controllers\UserAnalyticsController;
 
 use App\Http\Controllers\Api\ResortsTravelController;
 use App\Http\Controllers\Api\TravelBookingController;
+use App\Http\Controllers\Api\VenueBookingController;
 
 use App\Http\Controllers\CalculatorController;
 
@@ -3953,6 +3954,11 @@ Route::group([
             Route::put('/{id}', [EventsVenuesController::class, 'update']);
             Route::delete('/{id}', [EventsVenuesController::class, 'destroy']);
             Route::get('/my-adverts', [EventsVenuesController::class, 'myAdverts']);
+            // Venue booking requests (guest asks, venue owner confirms)
+            Route::get('/bookings/mine', [VenueBookingController::class, 'mine']);
+            Route::get('/bookings/received', [VenueBookingController::class, 'received']);
+            Route::patch('/bookings/{booking}/status', [VenueBookingController::class, 'updateStatus'])->whereNumber('booking');
+            Route::post('/{id}/book', [VenueBookingController::class, 'store'])->whereNumber('id')->middleware('throttle:20,1');
             Route::post('/{id}/save', [EventsVenuesController::class, 'save']);
             Route::get('/saved', [EventsVenuesController::class, 'savedAdverts']);
             Route::post('/upload-image', [EventsVenuesController::class, 'uploadImage']);

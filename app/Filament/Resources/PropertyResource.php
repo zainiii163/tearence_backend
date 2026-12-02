@@ -82,6 +82,7 @@ class PropertyResource extends Resource
                                 'agricultural' => 'Agricultural Land',
                                 'luxury' => 'Luxury Property',
                                 'short_term_rental' => 'Short-Term Rental / Holiday Home',
+                                'bed_and_breakfast' => 'Bed & Breakfast / Guest House',
                                 'investment' => 'Investment Property',
                                 'new_development' => 'New Development / Off-Plan',
                             ])
@@ -291,6 +292,7 @@ class PropertyResource extends Resource
                         'agricultural' => 'gray',
                         'luxury' => 'purple',
                         'short_term_rental' => 'pink',
+                        'bed_and_breakfast' => 'pink',
                         'investment' => 'orange',
                         'new_development' => 'cyan',
                         default => 'gray',
@@ -349,6 +351,7 @@ class PropertyResource extends Resource
                         'agricultural' => 'Agricultural Land',
                         'luxury' => 'Luxury Property',
                         'short_term_rental' => 'Short-Term Rental / Holiday Home',
+                                'bed_and_breakfast' => 'Bed & Breakfast / Guest House',
                         'investment' => 'Investment Property',
                         'new_development' => 'New Development / Off-Plan',
                     ]),

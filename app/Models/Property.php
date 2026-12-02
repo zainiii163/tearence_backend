@@ -128,6 +128,7 @@ class Property extends Model
             'agricultural' => 'Agricultural Land',
             'luxury' => 'Luxury Property',
             'short_term_rental' => 'Short-Term Rental / Holiday Home',
+            'bed_and_breakfast' => 'Bed & Breakfast / Guest House',
             'investment' => 'Investment Property',
             'new_development' => 'New Development / Off-Plan',
         ];
@@ -137,7 +138,7 @@ class Property extends Model
     {
         return [
             'buy' => 'Buy',
-            'rent' => 'Rent',
+            'rent' => 'Rent / Hire',
             'lease' => 'Lease',
             'auction' => 'Auction',
             'invest' => 'Invest',
@@ -153,6 +154,11 @@ class Property extends Model
             'industrial' => 'Industrial Unit',
             'restaurant' => 'Restaurant/Cafe',
             'showroom' => 'Showroom',
+            'shop' => 'Shop / Retail Unit',
+            'hotel' => 'Hotel / Hospitality',
+            'mixed_use' => 'Mixed Use',
+            'medical' => 'Medical / Healthcare',
+            'leisure' => 'Leisure / Entertainment',
         ];
     }
 

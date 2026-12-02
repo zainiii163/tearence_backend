@@ -62,7 +62,7 @@ class PropertyStoreRequest extends FormRequest
             'title' => 'required|string|max:255',
             'tagline' => 'nullable|string|max:500',
             'category' => 'required|in:buy,rent,lease,auction,invest',
-            'property_type' => 'required|in:residential,commercial,industrial,land,agricultural,luxury,short_term_rental,investment,new_development',
+            'property_type' => 'required|in:residential,commercial,industrial,land,agricultural,luxury,short_term_rental,bed_and_breakfast,investment,new_development',
 
             'country' => 'required|string|max:100',
             'city' => 'required|string|max:100',

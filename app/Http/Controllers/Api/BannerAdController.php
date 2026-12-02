@@ -284,21 +284,7 @@ class BannerAdController extends Controller
      */
     private function bannerOwnerId(int $customerId): int
     {
-        if (! DB::table('users')->where('user_id', $customerId)->exists()) {
-            $customer = \App\Models\Customer::find($customerId);
-            DB::table('users')->insert([
-                'user_id' => $customerId,
-                'user_uid' => \Illuminate\Support\Str::random(13),
-                'first_name' => $customer?->first_name ?: 'Member',
-                'last_name' => $customer?->last_name ?: '',
-                'email' => 'banner-owner-'.$customerId.'@users.worldwideadverts.invalid',
-                'password' => bcrypt(\Illuminate\Support\Str::random(40)),
-                'created_at' => now(),
-                'updated_at' => now(),
-            ]);
-        }
-
-        return $customerId;
+        return \App\Support\LinkedUserRow::ensure($customerId);
     }
 
     /**

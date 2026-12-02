@@ -85,11 +85,13 @@ class ResortsTravelResource extends Resource
                             ->options([
                                 'resort' => 'Resort',
                                 'hotel' => 'Hotel',
-                                'bnb' => 'B&B',
+                                'bnb' => 'Bed & Breakfast (B&B)',
                                 'guest_house' => 'Guest House',
                                 'holiday_home' => 'Holiday Home',
                                 'villa' => 'Villa',
                                 'lodge' => 'Lodge',
+                                'apartment' => 'Apartment',
+                                'hostel' => 'Hostel',
                             ])
                             ->visible(fn (callable $get) => $get('advert_type') === 'accommodation')
                             ->required(fn (callable $get) => $get('advert_type') === 'accommodation'),
@@ -141,6 +143,10 @@ class ResortsTravelResource extends Resource
                                 'tour_bus' => 'Tour Bus',
                                 'boat_ferry' => 'Boat / Ferry',
                                 'motorbike_scooter' => 'Motorbike / Scooter Rental',
+                                'airport_pickup' => 'Airport Pickup & Drop-off',
+                                'private_driver' => 'Private Driver',
+                                'coach_hire' => 'Coach Hire',
+                                'luggage_transfer' => 'Luggage Transfer',
                             ])
                             ->visible(fn (callable $get) => $get('advert_type') === 'transport')
                             ->required(fn (callable $get) => $get('advert_type') === 'transport'),
@@ -185,6 +191,13 @@ class ResortsTravelResource extends Resource
                                 'excursions' => 'Excursions',
                                 'adventure_packages' => 'Adventure Packages',
                                 'wellness_retreats' => 'Wellness Retreats',
+                                'guided_tours' => 'Guided Tours',
+                                'city_tours' => 'City Tours',
+                                'safari_wildlife' => 'Safari & Wildlife',
+                                'day_trips' => 'Day Trips',
+                                'cultural_experiences' => 'Cultural Experiences',
+                                'water_activities' => 'Water Activities',
+                                'food_tours' => 'Food & Drink Tours',
                             ])
                             ->visible(fn (callable $get) => $get('advert_type') === 'experience')
                             ->required(fn (callable $get) => $get('advert_type') === 'experience'),

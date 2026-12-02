@@ -19,7 +19,7 @@ class PropertyUpdateRequest extends FormRequest
             'title' => 'sometimes|required|string|max:255',
             'tagline' => 'nullable|string|max:500',
             'category' => 'sometimes|required|in:buy,rent,lease,auction,invest',
-            'property_type' => 'sometimes|required|in:residential,commercial,industrial,land,agricultural,luxury,short_term_rental,investment,new_development',
+            'property_type' => 'sometimes|required|in:residential,commercial,industrial,land,agricultural,luxury,short_term_rental,bed_and_breakfast,investment,new_development',
             'category_id' => 'nullable|exists:ea_categories,id',
             
             // Location

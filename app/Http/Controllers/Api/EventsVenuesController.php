@@ -274,7 +274,7 @@ class EventsVenuesController extends Controller
         }
 
         $data = $request->all();
-        $data['user_id'] = auth('api')->id();
+        $data['user_id'] = \App\Support\LinkedUserRow::ensure((int) auth('api')->id());
         
         // Generate slug
         $data['slug'] = Str::slug($data['title']) . '-' . time();

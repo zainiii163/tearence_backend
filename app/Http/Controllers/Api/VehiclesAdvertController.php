@@ -494,7 +494,7 @@ class VehiclesAdvertController extends Controller
             'condition' => ['in:new,used,certified_pre_owned,refurbished'],
             'fuel_type' => ['in:petrol,diesel,electric,hybrid,lpg,other'],
             'transmission' => ['in:automatic,manual,cvt,dual_clutch,other'],
-            'body_type' => ['in:sedan,hatchback,suv,coupe,convertible,wagon,pickup,van,truck,bus,motorbike,other'],
+            'body_type' => ['in:saloon,sedan,hatchback,suv,4x4,coupe,convertible,estate / wagon,wagon,pickup,van,minibus,coach,bus,truck,tipper,excavator,bulldozer,crane,loader,forklift,trailer,motorbike,other'],
             'price' => ['numeric', 'min:0'],
             'currency' => ['string', 'size:3'],
             'title' => ['string', 'max:255'],
