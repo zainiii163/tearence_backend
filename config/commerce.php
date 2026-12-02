@@ -10,7 +10,7 @@ return [
     | WWA checkout; PLATFORM_FEE_PERCENT stays with WWA; remainder credited to
     | the seller and withdrawable via seller marketplace crypto payouts.
     | Platform-owned products (no seller: WWA's own templates and software) → 100% WWA.
-    | Admin fee is 10% on everything (Clive, Nov 2026).
+    | Default admin fee is 10%; category overrides are listed below.
     */
     'platform_fee_percent' => (float) env('PLATFORM_FEE_PERCENT', 10),
 
@@ -19,6 +19,8 @@ return [
     | MarketplaceCategoryMap). Freelance services: 10% admin fee (Clive, Oct 2026).
     */
     'category_fee_percent' => [
+        // Online stores, including individual sellers: 3% admin fee (Clive, Dec 2026).
+        'stores' => 3,
         'services' => (float) env('SERVICES_FEE_PERCENT', 10),
         // Software sold in the Software & Code marketplace: 10% admin fee (Clive, Nov 2026).
         'software' => (float) env('SOFTWARE_FEE_PERCENT', 10),

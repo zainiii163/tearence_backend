@@ -337,8 +337,8 @@ class StoreController extends APIController
             $query->slug = Str::slug($request->store_name);
             $query->customer_id = $customer_id;
             $query->store_name = $request->store_name;
-            $query->company_name = $request->company_name;
-            $query->company_no = $request->company_no;
+            $query->company_name = $request->input('company_name', $query->company_name) ?? '';
+            $query->company_no = $request->input('company_no', $query->company_no) ?? '';
             $query->vat = $request->vat;
             $query->store_address = $request->store_address;
             $query->category = $request->input('category');
@@ -534,8 +534,8 @@ class StoreController extends APIController
                 $query->store_banner = $bannerName;
             }
             $query->store_name = $request->store_name;
-            $query->company_name = $request->company_name;
-            $query->company_no = $request->company_no;
+            $query->company_name = $request->input('company_name', $query->company_name) ?? '';
+            $query->company_no = $request->input('company_no', $query->company_no) ?? '';
             $query->vat = $request->vat;
             $query->store_address = $request->store_address;
             if ($request->has('category')) {

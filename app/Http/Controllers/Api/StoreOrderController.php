@@ -87,7 +87,7 @@ class StoreOrderController extends Controller
 
     public function exampleCatalogue(): JsonResponse
     {
-        $feePercent = PlatformFeeHelper::percent();
+        $feePercent = PlatformFeeHelper::percent('stores');
         $products = [];
 
         if (Schema::hasTable('store_products')) {
@@ -169,7 +169,7 @@ class StoreOrderController extends Controller
             return response()->json(['success' => false, 'message' => 'Invalid amount'], 422);
         }
 
-        $fee = PlatformFeeHelper::split($amount);
+        $fee = PlatformFeeHelper::split($amount, 'stores');
 
         $order = StoreOrder::create([
             'store_product_id' => is_numeric($product?->id) ? $product->id : null,
