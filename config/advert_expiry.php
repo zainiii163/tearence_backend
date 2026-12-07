@@ -10,6 +10,9 @@
 return [
     'starts_on' => env('ADVERT_EXPIRY_STARTS_ON', '2026-11-04'),
 
+    // Platform accounts whose adverts never expire (e.g. the WWA Books Collection owned by the admin account)
+    'exempt_emails' => array_filter(array_map('trim', explode(',', (string) env('ADVERT_EXPIRY_EXEMPT_EMAILS', 'admin@worldwideadverts.info')))),
+
     // free_days = no subscription; subscriber_days = active subscription (null = until sold)
     'groups' => [
         'general' => ['free_days' => 7, 'subscriber_days' => 30],

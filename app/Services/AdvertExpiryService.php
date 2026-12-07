@@ -31,6 +31,16 @@ class AdvertExpiryService
         return "EXISTS (SELECT 1 FROM user_subscriptions s WHERE s.user_id = {$owner} AND {$running})";
     }
 
+    /** SQL that is true when the advert's owner is NOT a platform account that never expires (Worldwide Adverts' own content). */
+    private function notExemptSql(array $rule, array $emails): string
+    {
+        $owner = "`{$rule['table']}`.`{$rule['owner_column']}`";
+        $in = implode(',', array_fill(0, count($emails), '?'));
+        [$table, $key] = $rule['owner'] === 'users' ? ['users', 'user_id'] : ['customer', 'customer_id'];
+
+        return "NOT EXISTS (SELECT 1 FROM {$table} x WHERE x.{$key} = {$owner} AND x.email IN ({$in}))";
+    }
+
     /** Switch off adverts past their limit. Returns counts per type. */
     public function run(): array
     {
@@ -62,7 +72,12 @@ class AdvertExpiryService
         $start = $startsOn->toDateTimeString();
         $total = 0;
 
-        $live = fn () => DB::table($table)->where($rule['on']);
+        $emails = array_values(array_filter((array) config('advert_expiry.exempt_emails', [])));
+        $live = function () use ($table, $rule, $emails) {
+            $q = DB::table($table)->where($rule['on']);
+
+            return $emails ? $q->whereRaw($this->notExemptSql($rule, $emails), $emails) : $q;
+        };
 
         // Properties and vehicles marked sold or let come down for everyone
         if (! empty($rule['sold_column']) && Schema::hasColumn($table, $rule['sold_column'])) {

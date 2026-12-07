@@ -73,6 +73,20 @@ class AdvertExpiryTest extends TestCase
         $this->assertFalse($this->live($subOld));
     }
 
+    public function test_adverts_of_exempt_platform_accounts_never_expire(): void
+    {
+        config(['advert_expiry.starts_on' => now()->subYear()->toDateString()]);
+        $owner = $this->customer();
+        config(['advert_expiry.exempt_emails' => [$owner->email]]);
+        $exempt = $this->advert($owner, 60);
+        $other = $this->advert($this->customer(), 60);
+
+        Artisan::call('ads:expire-by-plan');
+
+        $this->assertTrue($this->live($exempt));
+        $this->assertFalse($this->live($other));
+    }
+
     public function test_existing_adverts_start_their_clock_on_the_start_date(): void
     {
         config(['advert_expiry.starts_on' => now()->toDateString()]);
