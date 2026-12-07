@@ -28,6 +28,11 @@
     RewriteRule ^ index.php [L]
 </IfModule>
 
+# .jfif is an ordinary JPEG; without this it is sent as text/plain and the nosniff header below makes browsers refuse it
+<IfModule mod_mime.c>
+    AddType image/jpeg .jfif .jfif-tbnl .pjpeg .pjp
+</IfModule>
+
 <IfModule mod_headers.c>
     Header always unset X-Powered-By
     Header always set X-Content-Type-Options "nosniff"
