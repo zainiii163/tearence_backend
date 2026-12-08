@@ -60,6 +60,8 @@ class PublicSeoRenderer
         $html = str_ireplace('</head>', $head.'</head>', $html);
         // This is the same public content for people and crawlers. React replaces it normally on startup.
         $content = $data['content'];
+        // The home page ships its own summary inside the root element; other pages swap it for their own content.
+        $html = preg_replace('~<main id="home-seo">.*?</main>~s', '', $html);
         return preg_replace_callback('~<div\s+id=["\']root["\']\s*>\s*</div>~i', fn () => '<div id="root">'.$content.'</div>', $html);
     }
 

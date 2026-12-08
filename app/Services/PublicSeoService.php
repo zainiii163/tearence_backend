@@ -34,6 +34,7 @@ class PublicSeoService
         // Resolve old public URLs before the generic React fallback can turn them into soft 404s.
         $aliases = [
             '/index.php' => '/',
+            '/home.htm' => '/',
             '/category/resorts-travel' => '/resorts-travel',
             '/help/laws-regulations' => '/help/ads-policies',
         ];
@@ -64,7 +65,11 @@ class PublicSeoService
         if ($hub === 'category' && count($parts) === 2) {
             $category = \App\Models\Category::where('slug', $parts[1])->first();
             if (! $category) { return $this->missing($data); }
-            return array_replace($data, ['title' => $this->short($category->name.' | Worldwide Adverts', 70)]);
+            return array_replace($data, [
+                'title' => $this->short($category->name.' | Worldwide Adverts', 70),
+                'description' => $this->short('Browse '.$category->name.' adverts on Worldwide Adverts. Find current adverts and view their details.', 155),
+                'content' => $this->infoContent($category->name, 'Browse '.$category->name.' adverts on Worldwide Adverts and open any section to see current adverts.'),
+            ]);
         }
         if ($path === '/' || $private) {
             return $data;
@@ -76,7 +81,7 @@ class PublicSeoService
             return $this->missing($data);
         }
         $market = app(PublicMarketplaceService::class);
-        if (in_array($hub, ['jobs', 'property', 'vehicles', 'services', 'books'], true)
+        if (in_array($hub, ['jobs', 'property', 'vehicles', 'services', 'books', 'businesses-for-sale'], true)
             && (count($parts) === 1 || ($hub === 'jobs' && $path === '/jobs/vacancies'))) {
             $data['content'] = $filtered ? '' : $market->browse($hub);
             return $data;
@@ -148,9 +153,20 @@ class PublicSeoService
         if ($filtered) {
             // Filtered views remain in React; do not briefly show unfiltered listings.
             $data['content'] = '';
+        } elseif ($data['content'] === '' && count($parts) === 1 && config('public_seo.hub_intros.'.$hub)) {
+            // Sections with no list of their own still get a heading, a summary and links.
+            $data['content'] = app(PublicMarketplaceService::class)->hubPage($hub);
+        } elseif ($data['content'] === '' && count($parts) === 2 && in_array($hub, ['about', 'help'], true)) {
+            $data['content'] = $this->infoContent($name, (string) config('public_seo.hub_intros.'.$hub));
         }
 
         return $data;
+    }
+
+    private function infoContent(string $title, string $summary): string
+    {
+        $market = app(PublicMarketplaceService::class);
+        return '<main class="page-container py-6"><h1 class="text-2xl font-bold">'.e($title).'</h1><p>'.e($summary).'</p>'.$market->sectionLinks().$market->trustLinks().'</main>';
     }
 
     public function eligible(string $class): Builder
@@ -165,6 +181,11 @@ class PublicSeoService
         }
         \App\Support\PublicAdvertVisibility::apply($q);
         if ($class === \App\Models\Book::class) { $q->whereNotNull('slug')->where('slug', '!=', ''); }
+        if ($class === \App\Models\SponsoredAdvert::class) {
+            // Only live businesses for sale; a listing drops out as soon as its paid period ends.
+            $q->where('advert_type', 'business')->whereNotNull('slug')->where('slug', '!=', '')
+                ->where(fn ($q) => $q->whereNull('sponsorship_end_date')->orWhere('sponsorship_end_date', '>', now()));
+        }
         return $q;
     }
 
@@ -249,7 +270,8 @@ class PublicSeoService
         }
         $rows = $q->limit(50)->get()->filter(fn ($r) => $this->genuine($r));
         $visibleCategories = $category ? $categories->where('parent_id', $category->id) : $categories->whereNull('parent_id');
-        $html = '<main class="page-container py-6"><h1 class="text-2xl font-bold">'.e($title).'</h1><nav aria-label="Categories"><a href="/buy-sell">Buy &amp; Sell</a><ul class="grid grid-cols-2 md:grid-cols-4 gap-3">';
+        $market = app(PublicMarketplaceService::class);
+        $html = '<main class="page-container py-6"><h1 class="text-2xl font-bold">'.e($title).'</h1>'.$market->intro('buy-sell', $category ? $title : null).'<nav aria-label="Categories"><a href="/buy-sell">Buy &amp; Sell</a><ul class="grid grid-cols-2 md:grid-cols-4 gap-3">';
         foreach ($visibleCategories as $c) {
             $html .= '<li><a href="/buy-sell/category/'.e($c->id).'">'.e($c->name).'</a></li>';
         }
@@ -257,7 +279,7 @@ class PublicSeoService
         foreach ($rows as $row) {
             $html .= '<article><h2><a href="'.e($this->listingPath('item', $row)).'">'.e($row->title).'</a></h2></article>';
         }
-        return $html.'</section></main>';
+        return $html.'</section>'.$market->sectionLinks().$market->trustLinks().'</main>';
     }
 
     private function listingHtml(Model $row): string

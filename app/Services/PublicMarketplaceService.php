@@ -65,7 +65,7 @@ class PublicMarketplaceService
             }
         }
         $title = $category['name'] ?? config('public_seo.hubs.'.$hub);
-        $html = '<main class="page-container py-6"><h1 class="text-2xl font-bold">'.e($title).'</h1><nav aria-label="Marketplace categories"><ul class="flex flex-wrap gap-4"><li><a href="/'.$hub.'">'.e(config('public_seo.hubs.'.$hub)).'</a></li>';
+        $html = '<main class="page-container py-6"><h1 class="text-2xl font-bold">'.e($title).'</h1>'.$this->intro($hub, $category['name'] ?? null).'<nav aria-label="Marketplace categories"><ul class="flex flex-wrap gap-4"><li><a href="/'.$hub.'">'.e(config('public_seo.hubs.'.$hub)).'</a></li>';
         foreach ($this->categories($hub) as $c) {
             if ($hub === 'services' && ($c['parent'] ?? null) != ($category['value'] ?? null)) { continue; }
             $html .= '<li><a href="/'.$hub.'/category/'.e(rawurlencode($c['key'])).'">'.e($c['name']).'</a></li>';
@@ -80,7 +80,34 @@ class PublicMarketplaceService
             }
             $html .= '<p>'.e(implode(', ', array_filter([$row->city, $row->country]))).'</p></article>';
         }
-        return $html.'</section>'.$this->trustLinks().'</main>';
+        return $html.'</section>'.$this->sectionLinks().$this->trustLinks().'</main>';
+    }
+
+    /** A short factual summary for hub and category pages, so the page has real text before React loads. */
+    public function intro(string $hub, ?string $categoryName = null): string
+    {
+        $text = (string) config('public_seo.hub_intros.'.$hub, '');
+        if ($categoryName) {
+            $text = 'Browse '.$categoryName.' adverts in '.config('public_seo.hubs.'.$hub, 'this section').' on Worldwide Adverts. '.$text;
+        }
+        return $text === '' ? '' : '<p>'.e(trim($text)).'</p>';
+    }
+
+    /** Links to every public section, so each page passes visitors and crawlers on to the others. */
+    public function sectionLinks(): string
+    {
+        $html = '<nav aria-label="All sections"><h2>Browse Worldwide Adverts</h2><ul class="flex flex-wrap gap-4">';
+        foreach (config('public_seo.hubs') as $key => $name) {
+            $html .= '<li><a href="/'.e($key).'">'.e($name).'</a></li>';
+        }
+        return $html.'</ul></nav>';
+    }
+
+    /** Content for sections that have no list of their own to show yet: a heading, a summary and links. */
+    public function hubPage(string $key): string
+    {
+        $title = config('public_seo.hubs.'.$key) ?? Str::headline($key);
+        return '<main class="page-container py-6"><h1 class="text-2xl font-bold">'.e($title).'</h1>'.$this->intro($key).$this->sectionLinks().$this->trustLinks().'</main>';
     }
 
     public function description(Model $row): string
@@ -106,7 +133,8 @@ class PublicMarketplaceService
             $html .= '<img src="'.e($previews[960] ?? $image).'"'.$responsive.' alt="'.e($row->title).'" width="640" height="400" fetchpriority="high" decoding="async" class="max-w-full object-contain" style="aspect-ratio:8/5">';
         }
         $html .= $this->description($row);
-        $fields = $hub === 'jobs' ? ['company_name', 'work_type', 'work_mode', 'city', 'country'] : ['city', 'country', 'author_name', 'genre'];
+        $fields = $hub === 'jobs' ? ['company_name', 'work_type', 'work_mode', 'city', 'country']
+            : ($hub === 'businesses-for-sale' ? ['business_name', 'business_sale_category', 'city', 'country'] : ['city', 'country', 'author_name', 'genre']);
         foreach ($fields as $field) {
             if ($row->$field) { $html .= '<p>'.e(Str::headline($field)).': '.e($row->$field).'</p>'; }
         }
