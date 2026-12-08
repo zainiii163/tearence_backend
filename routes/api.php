@@ -171,6 +171,7 @@ use App\Http\Controllers\Api\PropertyUpsellController;
 use App\Http\Controllers\Api\TwoFactorController;
 
 use App\Http\Controllers\Api\CustomerNotificationController;
+use App\Http\Controllers\Api\NdaAcceptanceController;
 use App\Http\Controllers\Api\LocalAreaAlertController;
 
 use App\Http\Controllers\Api\UserInsightsController;
@@ -3093,6 +3094,12 @@ Route::group([
     });
 
 
+
+    // Standard NDA acceptance (businesses for sale, investment, online services)
+    Route::middleware('jwt.auth')->prefix('nda-acceptances')->group(function () {
+        Route::get('/', [NdaAcceptanceController::class, 'show']);
+        Route::post('/', [NdaAcceptanceController::class, 'store']);
+    });
 
     // Sponsored Adverts System
     Route::group(['prefix' => 'sponsored-adverts'], function () {
