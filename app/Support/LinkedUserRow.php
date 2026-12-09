@@ -31,4 +31,23 @@ class LinkedUserRow
 
         return $customerId;
     }
+
+    /**
+     * Social Hub posts show the name from the linked users row, which was copied from the customer
+     * when they first posted. Copy a later name change across too, otherwise new posts keep the old name.
+     */
+    public static function syncNames(Customer $customer): void
+    {
+        $emails = array_values(array_filter(array_unique([
+            $customer->email,
+            $customer->getOriginal('email'),
+            'listing-owner-'.$customer->customer_id.'@users.worldwideadverts.invalid',
+        ])));
+
+        DB::table('users')->whereIn('email', $emails)->update([
+            'first_name' => $customer->first_name ?: 'Member',
+            'last_name' => $customer->last_name ?: '',
+            'updated_at' => now(),
+        ]);
+    }
 }

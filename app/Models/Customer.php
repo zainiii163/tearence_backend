@@ -21,6 +21,15 @@ class Customer extends Authenticatable implements JWTSubject
     protected $appends = ['name'];
 
     protected $guarded = [];
+
+    protected static function booted(): void
+    {
+        static::updated(function (Customer $customer) {
+            if ($customer->wasChanged(['first_name', 'last_name'])) {
+                \App\Support\LinkedUserRow::syncNames($customer);
+            }
+        });
+    }
     
     /**
      * The primary key associated with the table.
