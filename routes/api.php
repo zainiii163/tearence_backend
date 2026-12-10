@@ -287,23 +287,23 @@ Route::group([
 
     Route::group(['prefix' => 'auth'], function () {
 
-        Route::post('/register', [AuthController::class, 'register'])->middleware('throttle:5,1');
+        Route::post('/register', [AuthController::class, 'register'])->middleware('throttle:5,1,auth|');
 
-        Route::post('/login', [AuthController::class, 'login'])->middleware('throttle:5,1');
+        Route::post('/login', [AuthController::class, 'login'])->middleware('throttle:5,1,auth|');
 
-        Route::post('/login-admin', [AuthController::class, 'loginAdmin'])->middleware('throttle:5,1');
+        Route::post('/login-admin', [AuthController::class, 'loginAdmin'])->middleware('throttle:5,1,auth|');
 
-        Route::post('/forgot-password', [AuthController::class, 'forgotPassword'])->middleware('throttle:5,1');
+        Route::post('/forgot-password', [AuthController::class, 'forgotPassword'])->middleware('throttle:5,1,auth|');
 
-        Route::post('/reset-password', [AuthController::class, 'resetPassword'])->middleware('throttle:5,1');
+        Route::post('/reset-password', [AuthController::class, 'resetPassword'])->middleware('throttle:5,1,auth|');
 
-        Route::post('/2fa/verify-login', [TwoFactorController::class, 'verifyLogin'])->middleware('throttle:5,1');
+        Route::post('/2fa/verify-login', [TwoFactorController::class, 'verifyLogin'])->middleware('throttle:5,1,auth|');
 
 
 
         // JWT-based auth for frontend
 
-        Route::post('/web-login', [AuthController::class, 'webLogin'])->middleware('throttle:5,1');
+        Route::post('/web-login', [AuthController::class, 'webLogin'])->middleware('throttle:5,1,auth|');
 
         Route::post('/web-logout', [AuthController::class, 'webLogout']);
 
