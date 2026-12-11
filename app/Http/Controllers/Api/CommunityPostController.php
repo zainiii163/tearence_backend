@@ -217,8 +217,14 @@ class CommunityPostController extends Controller
                 }
             }
 
+            // Members the user follows: all of their posts show up here too
+            $followedUserIds = [];
+            if ($user && \Illuminate\Support\Facades\Schema::hasTable('user_follows')) {
+                $followedUserIds = \App\Models\UserFollow::where('follower_id', $user->user_id)->pluck('followed_id')->all();
+            }
+
             // No follows/memberships → empty feed (not global dump)
-            if (empty($communityIds)) {
+            if (empty($communityIds) && empty($followedUserIds)) {
                 $empty = CommunityPost::query()
                     ->whereRaw('1 = 0')
                     ->paginate($request->get('per_page', 20));
@@ -226,24 +232,33 @@ class CommunityPostController extends Controller
                 return response()->json([
                     'success' => true,
                     'data' => $empty,
-                    'message' => 'Follow or join communities to see posts here.',
+                    'message' => 'Follow or join communities or members to see posts here.',
                 ]);
             }
 
             // Members see everything from their groups and followed pages; group followers only see trending posts
-            $memberIds = array_values(array_unique(array_merge(
-                CommunityMembership::memberOf($user->user_id ?? null, $communityIds),
-                CommunityMembership::pageIds($communityIds)
-            )));
-            $followOnlyIds = array_values(array_diff($communityIds, $memberIds));
-            $trendingIds = CommunityMembership::trendingPostIds($followOnlyIds);
+            $memberIds = [];
+            $trendingIds = [];
+            if ($communityIds) {
+                $memberIds = array_values(array_unique(array_merge(
+                    CommunityMembership::memberOf($user->user_id ?? null, $communityIds),
+                    CommunityMembership::pageIds($communityIds)
+                )));
+                $followOnlyIds = array_values(array_diff($communityIds, $memberIds));
+                $trendingIds = CommunityMembership::trendingPostIds($followOnlyIds);
+            }
 
-            $query->where(function ($q) use ($memberIds, $trendingIds) {
-                $q->whereHas('communities', function ($c) use ($memberIds) {
-                    $c->whereIn('communities.community_id', $memberIds ?: ['__none__']);
+            $query->where(function ($q) use ($memberIds, $trendingIds, $followedUserIds) {
+                $q->where(function ($inner) use ($memberIds, $trendingIds) {
+                    $inner->whereHas('communities', function ($c) use ($memberIds) {
+                        $c->whereIn('communities.community_id', $memberIds ?: ['__none__']);
+                    });
+                    if ($trendingIds) {
+                        $inner->orWhereIn('community_posts.post_id', $trendingIds);
+                    }
                 });
-                if ($trendingIds) {
-                    $q->orWhereIn('community_posts.post_id', $trendingIds);
+                if ($followedUserIds) {
+                    $q->orWhereIn('community_posts.user_id', $followedUserIds);
                 }
             });
 

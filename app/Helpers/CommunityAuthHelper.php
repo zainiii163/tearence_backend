@@ -3,6 +3,7 @@
 namespace App\Helpers;
 
 use App\Models\User;
+use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Str;
 
@@ -47,15 +48,25 @@ class CommunityAuthHelper
             return null;
         }
 
-        $linked = User::create([
-            'first_name' => $user->first_name ?: 'Member',
-            'last_name' => $user->last_name ?: '',
-            'email' => $email,
-            'password' => Hash::make(Str::random(40)),
-            'user_uid' => Str::random(13),
-            'timezone' => $user->timezone ?? 'UTC',
-            'email_verified_at' => $user->email_verified_at ?? null,
-        ]);
+        try {
+            $linked = User::create([
+                'first_name' => $user->first_name ?: 'Member',
+                'last_name' => $user->last_name ?: '',
+                'email' => $email,
+                'password' => Hash::make(Str::random(40)),
+                'user_uid' => Str::random(13),
+                'timezone' => $user->timezone ?? 'UTC',
+                'email_verified_at' => $user->email_verified_at ?? null,
+            ]);
+        } catch (UniqueConstraintViolationException $e) {
+            // A new member's first page load fires several calls at once and each one tries to create
+            // the row. The loser of that race should use the row the winner just made, not fail with a 500.
+            $existing = User::where('email', $email)->value('user_id');
+            if ($existing) {
+                return (int) $existing;
+            }
+            throw $e;
+        }
 
         return (int) $linked->user_id;
     }

@@ -3894,6 +3894,13 @@ Route::group([
         });
     });
 
+    // Follow another member (one way, no approval)
+    Route::group(['prefix' => 'follows', 'middleware' => 'jwt.auth'], function () {
+        Route::get('/status', [\App\Http\Controllers\Api\UserFollowController::class, 'status']);
+        Route::post('/{userId}', [\App\Http\Controllers\Api\UserFollowController::class, 'follow'])->whereNumber('userId');
+        Route::delete('/{userId}', [\App\Http\Controllers\Api\UserFollowController::class, 'unfollow'])->whereNumber('userId');
+    });
+
     // Friendships API Routes (Social Hub friend requests)
     Route::group(['prefix' => 'friendships', 'middleware' => 'jwt.auth'], function () {
         Route::get('/friends', [FriendshipController::class, 'friends']);
