@@ -749,7 +749,7 @@ Route::group([
 
         Route::get('/my-business', [BusinessController::class, 'myBusiness']);
 
-        Route::get('/dashboard-stats', [BusinessController::class, 'dashboardStats']);
+        Route::get('/dashboard-stats', [BusinessController::class, 'dashboardStats'])->middleware('business.account');
 
         Route::post('/profile/complete', [BusinessController::class, 'completeProfile']);
 
@@ -816,7 +816,7 @@ Route::group([
 
     // campaign
 
-    Route::group(['prefix' => 'campaign'], function () {
+    Route::group(['prefix' => 'campaign', 'middleware' => 'table.exists:campaign'], function () {
 
         Route::get('/', [CampaignController::class, 'index']);
 
@@ -834,7 +834,7 @@ Route::group([
 
     // donor
 
-    Route::group(['prefix' => 'donor'], function () {
+    Route::group(['prefix' => 'donor', 'middleware' => 'table.exists:donor'], function () {
 
         Route::get('/', [DonorController::class, 'index']);
 
@@ -1602,7 +1602,7 @@ Route::group([
 
     // affiliate programs
 
-    Route::group(['prefix' => 'affiliate-programs'], function () {
+    Route::group(['prefix' => 'affiliate-programs', 'middleware' => 'table.exists:affiliate_programs'], function () {
 
         Route::get('/', [AffiliateProgramController::class, 'index']);
 

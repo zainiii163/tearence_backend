@@ -98,8 +98,10 @@ Route::get('/vehicles/my-vehicles', function () {
     return view('vehicles.my-vehicles');
 })->middleware('auth')->name('vehicles.my-vehicles');
 
+// The API domain has no public site of its own: send visitors to the real website.
+// (The old landing page showed fixed demo numbers and a broken search.)
 Route::get('/', function () {
-    return view('landing');
+    return redirect()->away(rtrim(config('verification.frontend_url', 'https://worldwideadverts.info'), '/'), 301);
 });
 
 // KYC and User Dashboard Routes
@@ -108,7 +110,7 @@ Route::get('/kyc-submission', function () {
 })->middleware('auth');
 
 Route::get('/dashboard', function () {
-    return view('dashboard');
+    return redirect()->away(rtrim(config('verification.frontend_url', 'https://worldwideadverts.info'), '/').'/dashboard', 302);
 });
 
 Route::get('/create-listing', function () {

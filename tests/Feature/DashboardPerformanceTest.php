@@ -75,7 +75,8 @@ class DashboardPerformanceTest extends TestCase
         $this->assertSame(10, $rings['engagement']['percent']);           // 10 saves / 100 views
         $this->assertSame('Sales', $rings['sales']['label']);
         $this->assertSame(0, $rings['sales']['detail']['count']);
-        $this->assertSame(100, $rings['alerts']['percent']);              // no notifications
+        $this->assertSame(0, $rings['alerts']['percent']);                // no notifications yet
+        $this->assertSame('No alerts yet', $rings['alerts']['label']);
     }
 
     public function test_marking_a_bag_sold_for_ten_pounds_shows_in_sales(): void

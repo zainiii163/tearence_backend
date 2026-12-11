@@ -101,9 +101,10 @@ class DashboardPerformanceService
                     'detail' => $purchases,
                 ],
                 'alerts' => [
-                    'label' => 'Alerts clear',
-                    'percent' => $alerts['total'] ? $this->pct($alerts['total'] - $alerts['unread'], $alerts['total']) : 100,
-                    'display' => null,
+                    // A new account has no alerts at all: say so instead of a full "100% clear" ring.
+                    'label' => $alerts['total'] ? 'Alerts clear' : 'No alerts yet',
+                    'percent' => $alerts['total'] ? $this->pct($alerts['total'] - $alerts['unread'], $alerts['total']) : 0,
+                    'display' => $alerts['total'] ? null : '0',
                     'detail' => $alerts,
                 ],
             ],

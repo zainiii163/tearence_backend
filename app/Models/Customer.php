@@ -90,6 +90,23 @@ class Customer extends Authenticatable implements JWTSubject
         return $this->deletion_requested_at !== null;
     }
 
+    /**
+     * The server's answer to "is this a business account?" (Site Review issue 2).
+     * Signed up as a business, or upgraded by creating a business profile, and not moved
+     * back to an ordinary account for missing the verification deadline.
+     */
+    public function isBusinessAccount(): bool
+    {
+        if (! empty($this->business_kyc_reverted_at)) {
+            return false;
+        }
+        if (($this->user_type ?? 'basic') === 'business') {
+            return true;
+        }
+
+        return \App\Models\CustomerBusiness::where('customer_id', $this->customer_id)->exists();
+    }
+
     public function isKycVerified(): bool
     {
         $status = $this->kyc_status ?? 'not_verified';

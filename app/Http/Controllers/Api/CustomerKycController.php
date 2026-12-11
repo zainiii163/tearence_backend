@@ -38,6 +38,21 @@ class CustomerKycController extends Controller
             ? ($user->kyc_status ?? 'not_verified')
             : 'disabled';
 
+        $isBusiness = $this->isBusinessAccount($user);
+        $deadline = $user->business_kyc_deadline_at ?? null;
+        // Whole days left, rounded up: on signup day a 90-day deadline shows 90, not 89.
+        $daysLeft = $deadline
+            ? max(0, (int) ceil(now()->diffInMinutes(\Illuminate\Support\Carbon::parse($deadline), false) / 1440))
+            : null;
+        $idVerified = in_array($status, ['verified', 'disabled'], true);
+
+        // One answer for every screen (Site Review issues 3 and 7): the same rules the
+        // posting check and the business deadline job use.
+        $businessKycRequired = $isBusiness && ! $idVerified && $status !== 'pending'
+            && ($deadline !== null || ! empty($user->business_kyc_reverted_at));
+        $postsLeft = \App\Services\PostingGuard::postsRemaining($user);
+        $postingNeedsId = ! \App\Services\PostingGuard::isTrusted($user) && $postsLeft === 0;
+
         return response()->json([
             'success' => true,
             'data' => [
@@ -45,17 +60,18 @@ class CustomerKycController extends Controller
                 'kyc_status' => $status,
                 'verified_at' => $user->kyc_verified_at ?? null,
                 'rejection_reason' => $user->kyc_rejection_reason ?? null,
-                'is_business' => $this->isBusinessAccount($user),
-                'business_deadline_at' => $user->business_kyc_deadline_at ?? null,
-                'business_days_left' => $user->business_kyc_deadline_at
-                    ? max(0, (int) now()->diffInDays($user->business_kyc_deadline_at, false))
-                    : null,
+                'is_business' => $isBusiness,
+                'business_deadline_at' => $deadline,
+                'business_days_left' => $daysLeft,
                 'business_reverted' => ! empty($user->business_kyc_reverted_at),
+                'business_kyc_required' => $businessKycRequired,
                 'documents_uploaded' => collect(is_array($user->kyc_documents) ? $user->kyc_documents : [])
                     ->except('verification_type')->keys()->values(),
                 'post_count' => (int) ($user->posts_count ?? 0),
-                'kyc_required' => ((int) ($user->posts_count ?? 0)) >= 1
-                    && ! in_array($status, ['verified', 'disabled'], true),
+                // Posts left this week or month (null = no limit, e.g. staff).
+                'posts_left' => $postsLeft,
+                'posting_needs_id' => $postingNeedsId,
+                'kyc_required' => $businessKycRequired || $postingNeedsId,
             ],
         ]);
     }

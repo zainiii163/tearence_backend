@@ -65,7 +65,15 @@ class EnsureVerifiedToPost
             }
         }
 
-        return $next($request);
+        $response = $next($request);
+
+        // Count the post only once it has been saved, so a form error does not use the allowance.
+        if ($response->getStatusCode() >= 200 && $response->getStatusCode() < 300
+            && \App\Services\PostingGuard::countsTowardsLimit($request, $user)) {
+            \App\Services\PostingGuard::recordPost($user);
+        }
+
+        return $response;
     }
 
     /**

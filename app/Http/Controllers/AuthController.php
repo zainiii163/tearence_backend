@@ -30,6 +30,12 @@ use Tymon\JWTAuth\Facades\JWTAuth;
 
 class AuthController extends APIController
 {
+    /** Customer columns left out of GET /auth/user-profile. */
+    private const PROFILE_HIDDEN_FIELDS = [
+        'access_token', 'ip_address', 'ip_location', 'ip_latlng', 'is_super_admin',
+        'stripe_account_id', 'kyc_documents', 'affiliated_members',
+    ];
+
     /**
      * Create a new AuthController instance.
      *
@@ -694,6 +700,12 @@ class AuthController extends APIController
             $payload = $customer->toArray();
             $payload['email_verified'] = ! empty($customer->email_verified_at);
             $payload['phone_verified'] = ! empty($customer->phone_verified_at);
+            // The account type comes from the server; the website must not decide it (Site Review 2).
+            $payload['account_type'] = $customer->isBusinessAccount() ? 'business' : 'basic';
+            // Internal fields the website never uses (Site Review 13).
+            foreach (self::PROFILE_HIDDEN_FIELDS as $field) {
+                unset($payload[$field]);
+            }
 
             return $this->successResponse($payload, '', Response::HTTP_OK);
         } catch (\Tymon\JWTAuth\Exceptions\TokenExpiredException $e) {
@@ -976,14 +988,18 @@ class AuthController extends APIController
                     $categoryId = $category?->category_id;
                 }
 
-                $address = trim(request()->city . ', ' . request()->country);
+                // Only join the parts that were filled in, so an empty city and country don't save ",".
+                $address = collect([request()->city, request()->country])
+                    ->map(fn ($part) => trim((string) $part))
+                    ->filter()
+                    ->implode(', ');
 
                 $createPayload = [
                     'customer_id' => $customer->customer_id,
                     'slug' => $slug,
                     'business_name' => $businessName,
                     'business_phone_number' => $phone ?? '',
-                    'business_address' => $address ?: null,
+                    'business_address' => $address, // '' when no city or country (column is NOT NULL)
                     'business_email' => $email,
                     'business_owner' => request()->first_name . ' ' . request()->last_name,
                     'business_company_registration' => request()->company_registration_number ?: null,
@@ -1124,12 +1140,13 @@ class AuthController extends APIController
         // Always return success to avoid email enumeration.
         if ($user) {
             $plainToken = Str::random(64);
-            DB::table('password_resets')->where('email', $email)->delete();
-            DB::table('password_resets')->insert([
-                'email' => $email,
-                'token' => Hash::make($plainToken),
-                'created_at' => now(),
-            ]);
+            // One row per email. upsert (INSERT ... ON DUPLICATE KEY UPDATE) is a single statement,
+            // so two quick "forgot password" requests no longer clash on the email key (500).
+            DB::table('password_resets')->upsert(
+                [['email' => $email, 'token' => Hash::make($plainToken), 'created_at' => now()]],
+                ['email'],
+                ['token', 'created_at']
+            );
 
             $frontend = rtrim(config('verification.frontend_url', env('FRONTEND_URL', env('APP_FRONTEND_URL', 'http://localhost:3000'))), '/');
             $resetUrl = $frontend.'/reset-password?token='.urlencode($plainToken).'&email='.urlencode($email);

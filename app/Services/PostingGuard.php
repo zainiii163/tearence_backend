@@ -75,17 +75,26 @@ class PostingGuard
      */
     public static function checkPostingLimit(Request $request, $user): ?JsonResponse
     {
-        if (self::isStaff($user) || ! $request->isMethod('POST') || preg_match('~upload|comments~', $request->path())) {
+        if (! self::countsTowardsLimit($request, $user)) {
             return null;
+        }
+
+        // Only checks the allowance. The post is counted after it has been saved
+        // (recordPost, called from EnsureVerifiedToPost), so a rejected or invalid
+        // attempt never uses up the member's weekly or monthly allowance.
+        return self::limitReachedResponse($user);
+    }
+
+    /** True when this request is a new post that uses the member's allowance. */
+    public static function countsTowardsLimit(Request $request, $user): bool
+    {
+        if (self::isStaff($user) || ! $request->isMethod('POST') || preg_match('~upload|comments~', $request->path())) {
+            return false;
         }
 
         // Free business-page posts have their own limit (6 vacancies, 6 adverts per business page,
         // enforced in the controllers), so they do not use the weekly or monthly allowance.
-        if (self::isBusinessPagePost($request)) {
-            return null;
-        }
-
-        return self::consumeQuota($user);
+        return ! self::isBusinessPagePost($request);
     }
 
     /** A vacancy or advert that goes only on the member's own business page. */
@@ -101,6 +110,48 @@ class PostingGuard
     /** Counts one post against the member's allowance; returns an error response when it is used up. */
     public static function consumeQuota($user): ?JsonResponse
     {
+        if ($blocked = self::limitReachedResponse($user)) {
+            return $blocked;
+        }
+        self::recordPost($user);
+
+        return null;
+    }
+
+    /** Error response when the member has no posts left in this period, otherwise null. */
+    public static function limitReachedResponse($user): ?JsonResponse
+    {
+        $quota = self::quotaFor($user);
+        if (! $quota) {
+            return null;
+        }
+
+        if ((int) Cache::get($quota['key'], 0) >= $quota['limit']) {
+            return response()->json(['success' => false, 'message' => $quota['message'], 'code' => $quota['code']], 429);
+        }
+
+        return null;
+    }
+
+    /** Adds one saved post to the member's count for this period. */
+    public static function recordPost($user): void
+    {
+        $quota = self::quotaFor($user);
+        if (! $quota) {
+            return;
+        }
+
+        Cache::add($quota['key'], 0, $quota['expires']);
+        Cache::increment($quota['key']);
+    }
+
+    /**
+     * The member's allowance for the current period, or null for staff (no limit).
+     *
+     * @return array{limit:int,key:string,expires:\Illuminate\Support\Carbon,message:string,code:string}|null
+     */
+    private static function quotaFor($user): ?array
+    {
         if (self::isStaff($user)) {
             return null;
         }
@@ -114,27 +165,39 @@ class PostingGuard
 
         if ($plan && $plan->monthly_posts !== null) {
             $limit = (int) $plan->monthly_posts;
-            $key = 'post_count_month:'.$user->customer_id.':'.now()->format('Ym');
-            $expires = now()->endOfMonth();
-            $message = "You have used all {$limit} adverts for this month on your {$plan->name} plan. Upgrade your plan at worldwideadverts.info/dashboard?tab=subscriptions to post more.";
-            $code = 'POST_LIMIT_REACHED';
-        } else {
-            $verified = self::isTrusted($user);
-            $limit = $verified ? self::WEEKLY_LIMIT_UNSUBSCRIBED : self::WEEKLY_LIMIT_UNVERIFIED;
-            $key = 'post_count_week:'.$user->customer_id.':'.now()->format('oW');
-            $expires = now()->endOfWeek();
-            $message = $verified
+
+            return [
+                'limit' => $limit,
+                'key' => 'post_count_month:'.$user->customer_id.':'.now()->format('Ym'),
+                'expires' => now()->endOfMonth(),
+                'message' => "You have used all {$limit} adverts for this month on your {$plan->name} plan. Upgrade your plan at worldwideadverts.info/dashboard?tab=subscriptions to post more.",
+                'code' => 'POST_LIMIT_REACHED',
+            ];
+        }
+
+        $verified = self::isTrusted($user);
+        $limit = $verified ? self::WEEKLY_LIMIT_UNSUBSCRIBED : self::WEEKLY_LIMIT_UNVERIFIED;
+
+        return [
+            'limit' => $limit,
+            'key' => 'post_count_week:'.$user->customer_id.':'.now()->format('oW'),
+            'expires' => now()->endOfWeek(),
+            'message' => $verified
                 ? "You have reached your limit of {$limit} adverts a week. Subscribe at worldwideadverts.info/dashboard?tab=subscriptions to post up to 8 a month and more."
-                : 'Unverified members can post once a week. Verify your ID at worldwideadverts.info/kyc-verification to post more, or subscribe for a higher allowance.';
-            $code = $verified ? 'POST_LIMIT_REACHED' : 'VERIFICATION_REQUIRED';
+                : 'Unverified members can post once a week. Verify your ID at worldwideadverts.info/kyc-verification to post more, or subscribe for a higher allowance.',
+            'code' => $verified ? 'POST_LIMIT_REACHED' : 'VERIFICATION_REQUIRED',
+        ];
+    }
+
+    /** Posts left in the current period, or null when the member has no limit. */
+    public static function postsRemaining($user): ?int
+    {
+        $quota = self::quotaFor($user);
+        if (! $quota) {
+            return null;
         }
 
-        Cache::add($key, 0, $expires);
-        if (Cache::increment($key) > $limit) {
-            return response()->json(['success' => false, 'message' => $message, 'code' => $code], 429);
-        }
-
-        return null;
+        return max(0, $quota['limit'] - (int) Cache::get($quota['key'], 0));
     }
 
     /** Returns an error response when the submitted text looks like a scam (or breaks the new-member rules). */

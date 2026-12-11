@@ -68,6 +68,8 @@ class Kernel extends HttpKernel
         'admin' => \App\Http\Middleware\AdminMiddleware::class,
         'kyc.verified' => \App\Http\Middleware\EnsureKycVerified::class,
         'verified.to.post' => \App\Http\Middleware\EnsureVerifiedToPost::class,
+        'table.exists' => \App\Http\Middleware\EnsureTableExists::class,
+        'business.account' => \App\Http\Middleware\EnsureBusinessAccount::class,
         'trusted.poster' => \App\Http\Middleware\EnsureTrustedPoster::class,
         'developer.key' => \App\Http\Middleware\AuthenticateDeveloperKey::class,
         'jwt.auth' => \Tymon\JWTAuth\Http\Middleware\Authenticate::class,

@@ -129,14 +129,32 @@ class BusinessKycTest extends TestCase
     public function test_unverified_member_hits_weekly_post_limit(): void
     {
         $user = $this->customer();
-        Cache::forget('post_count_week:'.$user->customer_id.':'.now()->format('oW'));
+        $key = 'post_count_week:'.$user->customer_id.':'.now()->format('oW');
+        Cache::forget($key);
 
-        for ($i = 0; $i < 1; $i++) {
-            $this->postJson('/api/v1/services', ['title' => 'x'], $this->auth($user));
-        }
+        // A saved post counts; the next attempt that week is refused.
+        \App\Services\PostingGuard::recordPost($user);
+        $this->assertSame(0, \App\Services\PostingGuard::postsRemaining($user));
 
         $this->postJson('/api/v1/services', ['title' => 'x'], $this->auth($user))
             ->assertStatus(429)->assertJson(['code' => 'VERIFICATION_REQUIRED']);
+    }
+
+    public function test_failed_post_attempts_do_not_use_the_allowance(): void
+    {
+        $user = $this->customer();
+        $key = 'post_count_week:'.$user->customer_id.':'.now()->format('oW');
+        Cache::forget($key);
+
+        // Site Review issue 3: one invalid form used to block a new member for the week.
+        for ($i = 0; $i < 3; $i++) {
+            $res = $this->postJson('/api/v1/services', ['title' => 'x'], $this->auth($user));
+            $this->assertNotSame(429, $res->status());
+            $this->assertGreaterThanOrEqual(400, $res->status());
+        }
+
+        $this->assertSame(0, (int) Cache::get($key, 0));
+        $this->assertSame(1, \App\Services\PostingGuard::postsRemaining($user));
     }
 
     public function test_staff_email_skips_posting_limits(): void
@@ -154,9 +172,9 @@ class BusinessKycTest extends TestCase
         $user = $this->customer(['kyc_status' => 'verified']);
         Cache::forget('post_count_week:'.$user->customer_id.':'.now()->format('oW'));
 
-        for ($i = 0; $i < 2; $i++) {
-            $this->postJson('/api/v1/services', ['title' => 'x'], $this->auth($user));
-        }
+        \App\Services\PostingGuard::recordPost($user);
+        $this->assertSame(1, \App\Services\PostingGuard::postsRemaining($user));
+        \App\Services\PostingGuard::recordPost($user);
 
         $this->postJson('/api/v1/services', ['title' => 'x'], $this->auth($user))
             ->assertStatus(429)->assertJson(['code' => 'POST_LIMIT_REACHED']);
@@ -175,9 +193,35 @@ class BusinessKycTest extends TestCase
         for ($i = 0; $i < 4; $i++) {
             $res = $this->postJson('/api/v1/services', ['title' => 'x'], $this->auth($user));
             $this->assertNotSame(429, $res->status());
+            \App\Services\PostingGuard::recordPost($user); // as if each post had been saved
         }
 
         $this->postJson('/api/v1/services', ['title' => 'x'], $this->auth($user))
             ->assertStatus(429)->assertJson(['code' => 'POST_LIMIT_REACHED']);
+    }
+
+    public function test_kyc_status_gives_one_answer_for_the_banner_and_posting(): void
+    {
+        $owner = $this->customer(['user_type' => 'business', 'business_kyc_deadline_at' => now()->addDays(90)]);
+        Cache::forget('post_count_week:'.$owner->customer_id.':'.now()->format('oW'));
+
+        $data = $this->getJson('/api/v1/user/kyc-status', $this->auth($owner))->assertOk()->json('data');
+        $this->assertSame(90, $data['business_days_left']);
+        $this->assertTrue($data['business_kyc_required']);
+        $this->assertSame(1, $data['posts_left']);
+        $this->assertFalse($data['posting_needs_id']);
+    }
+
+    public function test_kyc_status_says_id_is_needed_once_the_free_post_is_used(): void
+    {
+        $member = $this->customer();
+        Cache::forget('post_count_week:'.$member->customer_id.':'.now()->format('oW'));
+        \App\Services\PostingGuard::recordPost($member);
+
+        $data = $this->getJson('/api/v1/user/kyc-status', $this->auth($member))->assertOk()->json('data');
+        $this->assertFalse($data['business_kyc_required']);
+        $this->assertSame(0, $data['posts_left']);
+        $this->assertTrue($data['posting_needs_id']);
+        $this->assertTrue($data['kyc_required']);
     }
 }
