@@ -75,8 +75,8 @@ class UpdateBookRequest extends FormRequest
             'purchase_links.*.url.required_with' => 'URL is required for each purchase link.',
             'purchase_links.*.url.url' => 'Please provide valid URLs for purchase links.',
             'cover_image.image' => 'The cover must be an image file.',
-            'cover_image.mimes' => 'The cover must be a JPEG, PNG, JPG, or GIF file.',
-            'cover_image.max' => 'The cover image may not be larger than 2MB.',
+            'cover_image.mimes' => 'The cover must be a JPEG, PNG, WebP, or GIF file.',
+            'cover_image.max' => 'The cover image may not be larger than 5MB.',
             'sample_files.*.mimes' => 'Sample files must be PDF, MP3, M4A, or WAV files.',
             'sample_files.*.max' => 'Sample files may not be larger than 10MB.',
         ];

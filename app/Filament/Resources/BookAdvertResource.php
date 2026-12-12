@@ -178,9 +178,11 @@ class BookAdvertResource extends Resource
                     ->schema([
                         Forms\Components\FileUpload::make('cover_image')
                             ->image()
+                            ->acceptedFileTypes(['image/jpeg', 'image/png', 'image/webp', 'image/gif'])
                             ->disk('public')
                             ->directory('books/covers')
-                            ->maxSize(2048)
+                            ->maxSize(5120)
+                            ->helperText('JPEG, PNG, WebP or GIF, up to 5MB. Same limit as the public book form.')
                             ->columnSpanFull(),
 
                         Forms\Components\FileUpload::make('digital_file')
