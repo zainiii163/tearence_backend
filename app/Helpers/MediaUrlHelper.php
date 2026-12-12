@@ -32,6 +32,11 @@ class MediaUrlHelper
             return rtrim(self::publicBaseUrl(), '/') . $value;
         }
         if (str_starts_with($value, 'images/') || str_starts_with($value, 'img/')) {
+            // Stock image uploads are saved on the public disk as images/..., not in public/images
+            if (! is_file(public_path($value)) && Storage::disk('public')->exists($value)) {
+                return self::rewriteLocalStorageUrl(Storage::disk('public')->url($value));
+            }
+
             return rtrim(self::publicBaseUrl(), '/') . '/' . ltrim($value, '/');
         }
 

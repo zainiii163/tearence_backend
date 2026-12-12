@@ -8,6 +8,7 @@ use App\Models\Category;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
+use Illuminate\Support\Facades\Storage;
 
 /**
  * Homepage marketplace hub tiles (Buy & Sell, Jobs, Property, …).
@@ -218,7 +219,7 @@ class MarketplaceHubController extends Controller
                 ],
                 'fallback_images' => [
                     'https://images.unsplash.com/photo-1579621970563-ebec7560ff3e?auto=format&fit=crop&w=800&q=80',
-                    'https://images.unsplash.com/photo-1633158829585-23ba8f7d8d0c?auto=format&fit=crop&w=800&q=80',
+                    'https://images.unsplash.com/photo-1559526324-4b87b5e36e44?auto=format&fit=crop&w=800&q=80',
                     'https://images.unsplash.com/photo-1554224155-6726b3ff858f?auto=format&fit=crop&w=800&q=80',
                 ],
             ],
@@ -608,7 +609,49 @@ class MarketplaceHubController extends Controller
             return false;
         }
 
-        return true;
+        if (! $this->looksLikePictureUrl($url)) {
+            return false;
+        }
+
+        return $this->ownFileExists($url);
+    }
+
+    /**
+     * Tiles can only show pictures: skip website links, videos and zip files.
+     * Unsplash photo links have no file extension, so they are allowed by host.
+     */
+    private function looksLikePictureUrl(string $url): bool
+    {
+        $path = (string) parse_url($url, PHP_URL_PATH);
+        if (preg_match('/\.(jpe?g|png|gif|webp|svg|avif)$/i', $path)) {
+            return true;
+        }
+
+        $host = strtolower((string) parse_url($url, PHP_URL_HOST));
+
+        return in_array($host, ['images.unsplash.com', 'images.pexels.com'], true);
+    }
+
+    /**
+     * Pictures on this API server must exist on disk; missing uploads made blank tiles.
+     */
+    private function ownFileExists(string $url): bool
+    {
+        $host = strtolower((string) parse_url($url, PHP_URL_HOST));
+        $ownHosts = array_filter([
+            strtolower((string) parse_url(MediaUrlHelper::publicBaseUrl(), PHP_URL_HOST)),
+            strtolower((string) parse_url((string) config('app.url'), PHP_URL_HOST)),
+        ]);
+        if (! in_array($host, $ownHosts, true)) {
+            return true;
+        }
+
+        $path = urldecode((string) parse_url($url, PHP_URL_PATH));
+        if (str_starts_with($path, '/storage/')) {
+            return Storage::disk('public')->exists(substr($path, strlen('/storage/')));
+        }
+
+        return is_file(public_path(ltrim($path, '/')));
     }
 
     private function looksLikeImagePath(?string $value): bool
