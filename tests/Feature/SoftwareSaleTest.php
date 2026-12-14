@@ -7,6 +7,8 @@ use App\Models\Customer;
 use App\Models\CustomerBusiness;
 use App\Models\TemplatePurchase;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
+use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Tests\TestCase;
 use Tymon\JWTAuth\Facades\JWTAuth;
@@ -121,5 +123,66 @@ class SoftwareSaleTest extends TestCase
 
         $this->get("/api/v1/business-templates/download/{$purchase->download_token}")->assertOk();
         $this->assertSame('Test Soft Ltd', $tpl->fresh()->seller_name);
+    }
+
+    public function test_seller_can_upload_a_file_into_private_storage(): void
+    {
+        $seller = $this->customer();
+
+        $res = $this->post('/api/v1/business-templates/upload', [
+            'file' => UploadedFile::fake()->create('tool.zip', 20, 'application/zip'),
+        ], $this->auth($seller) + ['Accept' => 'application/json'])->assertOk();
+
+        $path = $res->json('data.file_url');
+        $this->assertStringStartsWith('software-uploads/'.$seller->customer_id.'/', $path);
+        $this->assertTrue(Storage::disk('local')->exists($path));
+        $this->assertFileDoesNotExist(public_path('storage/'.$path));
+        Storage::disk('local')->delete($path);
+    }
+
+    public function test_uploaded_file_is_downloaded_only_after_payment(): void
+    {
+        $seller = $this->customer();
+        $buyer = $this->customer();
+        $path = 'software-uploads/'.$seller->customer_id.'/'.Str::uuid().'.zip';
+        Storage::disk('local')->put($path, 'zip bytes');
+
+        $tpl = $this->listing($seller);
+        $tpl->forceFill(['file_url' => $path])->save();
+        $id = $this->postJson('/api/v1/business-templates/purchase', ['template_id' => $tpl->id], $this->auth($buyer))->json('data.purchase_id');
+        $purchase = TemplatePurchase::find($id);
+
+        $this->getJson("/api/v1/business-templates/download/{$purchase->download_token}")->assertUnauthorized();
+
+        $purchase->paid_at = now();
+        $purchase->markCompleted('paypal');
+        $this->get("/api/v1/business-templates/download/{$purchase->download_token}")->assertOk()->assertDownload();
+
+        Storage::disk('local')->delete($path);
+    }
+
+    public function test_upload_rejects_programs_and_scripts(): void
+    {
+        $seller = $this->customer();
+
+        $this->post('/api/v1/business-templates/upload', [
+            'file' => UploadedFile::fake()->create('setup.exe', 10, 'application/octet-stream'),
+        ], $this->auth($seller) + ['Accept' => 'application/json'])->assertStatus(422);
+    }
+
+    public function test_a_listing_cannot_point_the_download_at_a_server_file(): void
+    {
+        $seller = $this->customer();
+        $buyer = $this->customer();
+        $tpl = $this->listing($seller);
+        $tpl->forceFill(['file_url' => '../.env'])->save();
+
+        $id = $this->postJson('/api/v1/business-templates/purchase', ['template_id' => $tpl->id], $this->auth($buyer))->json('data.purchase_id');
+        $purchase = TemplatePurchase::find($id);
+        $purchase->paid_at = now();
+        $purchase->markCompleted('paypal');
+
+        $response = $this->get("/api/v1/business-templates/download/{$purchase->download_token}");
+        $this->assertFalse($response->baseResponse instanceof \Symfony\Component\HttpFoundation\BinaryFileResponse);
     }
 }

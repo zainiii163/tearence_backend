@@ -756,6 +756,45 @@ class BusinessTemplateController extends Controller
         ]);
     }
 
+    /**
+     * A seller uploads the software or document file (kept private until bought) or a preview picture.
+     */
+    public function uploadFile(Request $request): JsonResponse
+    {
+        $preview = $request->input('kind') === 'preview';
+        $validator = Validator::make($request->all(), [
+            'file' => $preview
+                ? 'required|file|mimes:jpeg,jpg,png,webp,gif|max:5120'
+                : 'required|file|mimes:zip,rar,7z,tar,gz,pdf,doc,docx,ppt,pptx,xls,xlsx,txt,md,json,csv,epub|max:102400',
+        ]);
+        if ($validator->fails()) {
+            return response()->json([
+                'success' => false,
+                'message' => $validator->errors()->first(),
+                'errors' => $validator->errors(),
+            ], 422);
+        }
+
+        $file = $request->file('file');
+        $ext = strtolower($file->getClientOriginalExtension() ?: $file->guessExtension() ?: 'bin');
+
+        if ($preview) {
+            $path = $file->storeAs('template-previews', Str::uuid().'.'.$ext, 'public');
+
+            return response()->json([
+                'success' => true,
+                'data' => ['url' => asset('storage/'.$path), 'name' => $file->getClientOriginalName()],
+            ]);
+        }
+
+        $path = $file->storeAs('software-uploads/'.(int) Auth::id(), Str::uuid().'.'.$ext, 'local');
+
+        return response()->json([
+            'success' => true,
+            'data' => ['file_url' => $path, 'name' => $file->getClientOriginalName(), 'size' => $file->getSize()],
+        ]);
+    }
+
     public function download(string $token): BinaryFileResponse|JsonResponse|\Illuminate\Http\RedirectResponse
     {
         if (!Schema::hasTable('template_purchases')) {
@@ -778,18 +817,31 @@ class BusinessTemplateController extends Controller
         }
 
         $relative = ltrim(str_replace(['/templates/', 'templates/'], '', parse_url($path, PHP_URL_PATH) ?: $path), '/');
+        // Each candidate must stay inside its own folder, so a path like ../.env can never leave it
         $candidates = [
+            // Files uploaded by sellers are private: they can only be fetched with a purchase token
+            [storage_path('app'), storage_path('app/'.ltrim($path, '/')), true],
             // Paid software files are kept outside the public folder so they can only be fetched with a token
-            resource_path('software/'.$relative),
-            public_path('templates/'.$relative),
-            public_path(ltrim($path, '/')),
-            storage_path('app/public/'.ltrim($path, '/')),
+            [resource_path('software'), resource_path('software/'.$relative), false],
+            [public_path('templates'), public_path('templates/'.$relative), false],
+            [storage_path('app/public'), storage_path('app/public/'.ltrim($path, '/')), false],
         ];
 
-        foreach ($candidates as $file) {
-            if (is_file($file)) {
-                return response()->download($file, basename($file));
+        foreach ($candidates as [$root, $file, $uploaded]) {
+            if ($uploaded && ! preg_match('~^software-uploads/\d+/[A-Za-z0-9-]+\.[a-z0-9]{1,5}$~', ltrim($path, '/'))) {
+                continue;
             }
+            $realFile = realpath($file);
+            $realRoot = realpath($root);
+            if ($realFile === false || $realRoot === false || ! is_file($realFile)
+                || ! str_starts_with($realFile, $realRoot.DIRECTORY_SEPARATOR)) {
+                continue;
+            }
+            $name = $uploaded
+                ? (Str::slug($purchase->title ?: 'download') ?: 'download').'.'.pathinfo($realFile, PATHINFO_EXTENSION)
+                : basename($realFile);
+
+            return response()->download($realFile, $name);
         }
 
         // Fallback: open under /templates/

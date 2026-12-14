@@ -2639,6 +2639,7 @@ Route::group([
             Route::post('/{id}/promote', [BusinessTemplateController::class, 'promote'])->whereNumber('id');
             Route::put('/{id}', [BusinessTemplateController::class, 'update'])->whereNumber('id');
             Route::delete('/{id}', [BusinessTemplateController::class, 'destroy'])->whereNumber('id');
+            Route::post('/upload', [BusinessTemplateController::class, 'uploadFile'])->middleware('throttle:30,1');
         });
     });
 
