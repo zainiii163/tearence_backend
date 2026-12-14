@@ -12,6 +12,9 @@ use App\Http\Requests\UpdateBookRequest;
 use App\Models\Book;
 use App\Models\BookAdvertPurchase;
 use App\Models\AdPricingPlan;
+use App\Mail\BookDownloadMail;
+use App\Services\Books\EpubStamper;
+use Illuminate\Support\Facades\Mail;
 use Illuminate\Http\Request;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Support\Facades\Auth;
@@ -71,6 +74,17 @@ class BookAdvertController extends Controller
                 $kinds = array_filter(array_map('trim', explode(',', $kinds)));
             }
             $query->ofKind($kinds);
+        }
+
+        // How it is sold: wwa, seller or advert (Clive, Dec 2026)
+        if ($request->filled('sold_by') && Book::hasSoldByColumn()) {
+            $soldBy = array_intersect(
+                array_map('trim', explode(',', (string) $request->input('sold_by'))),
+                array_keys(Book::SOLD_BY)
+            );
+            if ($soldBy) {
+                $query->whereIn('sold_by', $soldBy);
+            }
         }
 
         if ($request->boolean('courses_only')) {
@@ -270,6 +284,10 @@ class BookAdvertController extends Controller
         $payload = $book->toArray();
         $payload['is_purchased'] = false;
         $payload['purchase'] = null;
+        $payload['sold_by'] = $book->soldByType();
+        $payload['seller'] = $book->sellerInfo();
+        $payload['download_info'] = $this->downloadInfo($book);
+        $payload['fee_percent'] = $book->soldByType() === 'advert' ? null : $book->feeSplit(100)['fee_percent'];
 
         $viewerId = null;
         try {
@@ -296,6 +314,7 @@ class BookAdvertController extends Controller
                         ? url('/api/v1/books-adverts/purchases/download/'.$owned->download_token)
                         : null,
                     'expires_at' => $owned->download_token_expires_at,
+                    'downloads_left' => $owned->downloadsLeft(),
                 ];
             }
         }
@@ -554,7 +573,7 @@ class BookAdvertController extends Controller
         }
 
         $book = Book::active()->findOrFail($id);
-        abort_if($book->content_kind === 'advert', 422, 'This is an external book advert. Use its advertiser purchase link.');
+        abort_if($book->soldByType() === 'advert', 422, 'This is an external book advert. Use its advertiser purchase link.');
         $customerId = Auth::id();
 
         if ((int) $book->user_id === (int) $customerId) {
@@ -611,6 +630,7 @@ class BookAdvertController extends Controller
                 'payment_status' => 'completed',
                 'payment_method' => 'free',
             ]);
+            $this->sendDownloadEmail($purchase, $book);
 
             return response()->json([
                 'success' => true,
@@ -635,7 +655,7 @@ class BookAdvertController extends Controller
             ]);
         }
 
-        $fee = PlatformFeeHelper::split($price);
+        $fee = $book->feeSplit($price);
 
         $pending = BookAdvertPurchase::where('customer_id', $customerId)
             ->where('book_id', $book->id)
@@ -688,11 +708,13 @@ class BookAdvertController extends Controller
                     'buyer_pays' => (float) $pending->price_paid,
                     'platform_fee' => (float) $pending->platform_fee,
                     'seller_receives' => (float) $pending->seller_amount,
-                    'note' => sprintf(
-                        'You pay WWA. %.0f%% goes to the seller; %.0f%% is the platform fee.',
-                        100 - (float) $pending->fee_percent,
-                        (float) $pending->fee_percent
-                    ),
+                    'note' => $book->soldByType() === 'wwa'
+                        ? 'You pay Worldwide Adverts, who sell this book directly.'
+                        : sprintf(
+                            'You pay WWA. %.0f%% goes to the seller; %.0f%% is the platform fee.',
+                            100 - (float) $pending->fee_percent,
+                            (float) $pending->fee_percent
+                        ),
                 ],
             ],
         ], 201);
@@ -752,7 +774,7 @@ class BookAdvertController extends Controller
         $purchase->markCompleted($request->input('payment_method', 'paypal'));
 
         $gross = (float) $purchase->price_paid;
-        $split = PlatformFeeHelper::split($gross);
+        $split = $book ? $book->feeSplit($gross) : PlatformFeeHelper::split($gross);
         $platformFee = (float) ($purchase->platform_fee ?? 0);
         $sellerAmount = (float) ($purchase->seller_amount ?? 0);
         if ($platformFee < 0.01 && $sellerAmount < 0.01 && $gross >= 0.01) {
@@ -783,6 +805,10 @@ class BookAdvertController extends Controller
             $purchase->currency ?: 'USD',
             'Book purchase'
         );
+
+        if ($book) {
+            $this->sendDownloadEmail($purchase, $book);
+        }
 
         return response()->json([
             'success' => true,
@@ -821,6 +847,12 @@ class BookAdvertController extends Controller
         }
 
         $purchase = BookAdvertPurchase::where('download_token', $token)->first();
+        if ($purchase && $purchase->payment_status === 'completed' && $purchase->downloadsLeft() === 0) {
+            return response()->json([
+                'success' => false,
+                'message' => 'This download link has been used '.BookAdvertPurchase::downloadLimit().' times. Contact us with order '.$purchase->id.' if you need it again.',
+            ], 403);
+        }
         if (!$purchase || !$purchase->isDownloadValid()) {
             return response()->json(['success' => false, 'message' => 'Download unavailable or expired'], 403);
         }
@@ -831,6 +863,29 @@ class BookAdvertController extends Controller
         }
 
         $purchase->increment('download_attempts');
+
+        // EPUBs are stamped with the buyer's details on every download (Clive, Dec 2026)
+        if (!empty($book->digital_file)
+            && str_ends_with(strtolower($book->digital_file), '.epub')
+            && Storage::disk('public')->exists($book->digital_file)) {
+            try {
+                $stamped = app(EpubStamper::class)->stamp(
+                    Storage::disk('public')->path($book->digital_file),
+                    $this->buyerStampDetails($purchase, $book)
+                );
+
+                return response()->download(
+                    $stamped,
+                    Str::slug($book->title ?: 'ebook').'.epub',
+                    ['Content-Type' => 'application/epub+zip']
+                )->deleteFileAfterSend(true);
+            } catch (\Throwable $e) {
+                report($e);
+                $purchase->decrement('download_attempts');
+
+                return response()->json(['success' => false, 'message' => 'The ebook could not be prepared. Please try again or contact us.'], 500);
+            }
+        }
 
         // Prefer full digital file, then sample attachments
         if (!empty($book->digital_file) && Storage::disk('public')->exists($book->digital_file)) {
@@ -1023,6 +1078,60 @@ class BookAdvertController extends Controller
     }
 
     /** Map JWT customer auth to users.user_id for books FK. */
+    /** What the book page says about the download (format, how many times, how long). */
+    private function downloadInfo(Book $book): ?array
+    {
+        if ($book->soldByType() === 'advert' || empty($book->digital_file)) {
+            return null;
+        }
+
+        return [
+            'format' => strtolower(pathinfo($book->digital_file, PATHINFO_EXTENSION)) ?: null,
+            'limit' => BookAdvertPurchase::downloadLimit(),
+            'days' => BookAdvertPurchase::downloadDays(),
+            'emailed' => true,
+            'stamped' => str_ends_with(strtolower($book->digital_file), '.epub'),
+        ];
+    }
+
+    private function buyerStampDetails(BookAdvertPurchase $purchase, Book $book): array
+    {
+        $buyer = DB::table('customer')->where('customer_id', $purchase->customer_id)->first(['first_name', 'last_name', 'email']);
+
+        return [
+            'name' => trim(($buyer->first_name ?? '').' '.($buyer->last_name ?? '')),
+            'email' => $buyer->email ?? '',
+            'order' => 'WWA-'.$purchase->id,
+            'date' => optional($purchase->updated_at)->format('j F Y') ?? date('j F Y'),
+            'seller' => $book->sellerInfo()['name'] ?? 'Worldwide Adverts',
+        ];
+    }
+
+    /** Emails the buyer their download link; never blocks the purchase. */
+    private function sendDownloadEmail(BookAdvertPurchase $purchase, Book $book): void
+    {
+        if (empty($book->digital_file) || !$purchase->download_token) {
+            return;
+        }
+        try {
+            $details = $this->buyerStampDetails($purchase, $book);
+            if (!$details['email']) {
+                return;
+            }
+            Mail::to($details['email'], $details['name'] ?: null)->send(new BookDownloadMail(
+                buyerName: $details['name'],
+                bookTitle: (string) $book->title,
+                sellerName: $details['seller'],
+                downloadUrl: url('/api/v1/books-adverts/purchases/download/'.$purchase->download_token),
+                downloadLimit: BookAdvertPurchase::downloadLimit(),
+                expiresOn: optional($purchase->download_token_expires_at)->format('j F Y'),
+                orderNumber: $details['order'],
+            ));
+        } catch (\Throwable $e) {
+            report($e);
+        }
+    }
+
     private function actorUsersUserId(bool $createIfMissing = true): ?int
     {
         return CommunityAuthHelper::usersUserId(null, $createIfMissing);

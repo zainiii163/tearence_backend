@@ -25,7 +25,7 @@ class BookAdvertPurchase extends Model
         static::creating(function (self $purchase) {
             if (empty($purchase->download_token)) {
                 $purchase->download_token = Str::random(40);
-                $purchase->download_token_expires_at = now()->addDays(30);
+                $purchase->download_token_expires_at = now()->addDays(self::downloadDays());
             }
         });
     }
@@ -40,12 +40,29 @@ class BookAdvertPurchase extends Model
         return $this->belongsTo(User::class, 'customer_id', 'user_id');
     }
 
+    public static function downloadLimit(): int
+    {
+        return max(1, (int) config('commerce.book_download_limit', 5));
+    }
+
+    public static function downloadDays(): int
+    {
+        return max(1, (int) config('commerce.book_download_days', 30));
+    }
+
+    public function downloadsLeft(): int
+    {
+        return max(0, self::downloadLimit() - (int) ($this->download_attempts ?? 0));
+    }
+
+    /** Paid, not expired, and the link has not been used up (Clive, Dec 2026). */
     public function isDownloadValid(): bool
     {
         return $this->payment_status === 'completed'
             && $this->download_token
             && $this->download_token_expires_at
-            && $this->download_token_expires_at->isFuture();
+            && $this->download_token_expires_at->isFuture()
+            && $this->downloadsLeft() > 0;
     }
 
     public function markCompleted(string $paymentMethod = 'paypal'): void
@@ -55,7 +72,7 @@ class BookAdvertPurchase extends Model
         if (empty($this->download_token)) {
             $this->download_token = Str::random(40);
         }
-        $this->download_token_expires_at = now()->addDays(30);
+        $this->download_token_expires_at = now()->addDays(self::downloadDays());
         $this->save();
     }
 }

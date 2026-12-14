@@ -784,6 +784,9 @@ Route::group([
         // Properties a property business has on the market (public)
         Route::get('/{id}/properties', [BusinessController::class, 'properties']);
 
+        // Ebooks a business sells on WWA (Books tab on its page)
+        Route::get('/{id}/books', [BusinessController::class, 'books']);
+
         // Members' adverts on their business page
         Route::get('/{id}/member-adverts', [SubscriptionController::class, 'businessPageAdverts']);
 
@@ -2636,10 +2639,10 @@ Route::group([
 
         Route::middleware('jwt.auth')->group(function () {
             Route::post('/', [BusinessTemplateController::class, 'store'])->middleware('verified.to.post');
+            Route::post('/upload', [BusinessTemplateController::class, 'uploadFile'])->middleware('throttle:30,1');
             Route::post('/{id}/promote', [BusinessTemplateController::class, 'promote'])->whereNumber('id');
             Route::put('/{id}', [BusinessTemplateController::class, 'update'])->whereNumber('id');
             Route::delete('/{id}', [BusinessTemplateController::class, 'destroy'])->whereNumber('id');
-            Route::post('/upload', [BusinessTemplateController::class, 'uploadFile'])->middleware('throttle:30,1');
         });
     });
 

@@ -33,6 +33,20 @@ class Book extends Model
         'advert' => 'Advert',
     ];
 
+    /** How a book is sold (Clive, Dec 2026). */
+    public const SOLD_BY = [
+        'wwa' => 'Worldwide Adverts (WWA keeps the full price)',
+        'seller' => 'Seller on WWA (WWA takes its commission)',
+        'advert' => 'Advert (buyer is sent to another site)',
+    ];
+
+    private static ?bool $hasSoldByColumn = null;
+
+    public static function hasSoldByColumn(): bool
+    {
+        return self::$hasSoldByColumn ??= \Illuminate\Support\Facades\Schema::hasColumn('books', 'sold_by');
+    }
+
     protected $appends = ['cover_image_url'];
 
     protected static function boot()
@@ -51,6 +65,94 @@ class Book extends Model
                 $book->is_free = ((float) $book->price) <= 0;
             }
         });
+
+        // Keep "sold by" and the advert content kind in step: an advert is never sold on WWA.
+        static::saving(function ($book) {
+            if (! self::hasSoldByColumn()) {
+                return;
+            }
+            if (empty($book->sold_by) || ! array_key_exists($book->sold_by, self::SOLD_BY)) {
+                $book->sold_by = $book->content_kind === 'advert' ? 'advert' : 'seller';
+            } elseif ($book->isDirty('content_kind') && ! $book->isDirty('sold_by')) {
+                // A member switching their listing to or from an advert changes how it is sold.
+                if ($book->content_kind === 'advert') {
+                    $book->sold_by = 'advert';
+                } elseif ($book->sold_by === 'advert') {
+                    $book->sold_by = 'seller';
+                }
+            }
+            if ($book->sold_by === 'advert') {
+                $book->content_kind = 'advert';
+            } elseif ($book->content_kind === 'advert') {
+                $book->content_kind = 'book';
+            }
+        });
+    }
+
+    public function soldByType(): string
+    {
+        if ($this->content_kind === 'advert') {
+            return 'advert';
+        }
+
+        return in_array($this->sold_by, ['wwa', 'seller'], true) ? $this->sold_by : 'seller';
+    }
+
+    /**
+     * Who gets what from a sale: WWA keeps everything for its own books, otherwise the
+     * normal platform commission applies and the rest goes to the seller.
+     *
+     * @return array{fee_percent: float, platform_fee: float, seller_amount: float}
+     */
+    public function feeSplit(float|int|string $price): array
+    {
+        if ($this->soldByType() === 'wwa') {
+            $total = round((float) $price, 2);
+
+            return ['fee_percent' => 100.0, 'platform_fee' => $total, 'seller_amount' => 0.0];
+        }
+
+        return \App\Helpers\PlatformFeeHelper::split($price);
+    }
+
+    /**
+     * Seller shown on the book page: WWA itself, the listing member's business page, or
+     * nothing for adverts.
+     *
+     * @return array{type: string, name: string, business_id: ?int, business_slug: ?string}|null
+     */
+    public function sellerInfo(): ?array
+    {
+        $type = $this->soldByType();
+        if ($type === 'advert') {
+            return null;
+        }
+        if ($type === 'wwa') {
+            return ['type' => 'wwa', 'name' => 'Worldwide Adverts', 'business_id' => null, 'business_slug' => null];
+        }
+
+        $email = $this->user?->email;
+        $business = null;
+        if ($email) {
+            $customerId = \Illuminate\Support\Facades\DB::table('customer')->where('email', $email)->value('customer_id');
+            if ($customerId) {
+                $business = \Illuminate\Support\Facades\DB::table('customer_business')
+                    ->where('customer_id', $customerId)
+                    ->orderBy('id')
+                    ->first(['id', 'business_name', 'slug']);
+            }
+        }
+
+        $name = $business->business_name
+            ?? trim(($this->user->first_name ?? '').' '.($this->user->last_name ?? ''))
+            ?: ($this->author_name ?: 'Seller');
+
+        return [
+            'type' => 'seller',
+            'name' => $name,
+            'business_id' => $business ? (int) $business->id : null,
+            'business_slug' => $business->slug ?? null,
+        ];
     }
 
     public function scopeCoursesAndGuides($query)

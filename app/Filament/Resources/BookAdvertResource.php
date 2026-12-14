@@ -42,6 +42,14 @@ class BookAdvertResource extends Resource
                             ->required()
                             ->helperText('Books, courses, guides, or manuals.'),
 
+                        Forms\Components\Select::make('sold_by')
+                            ->label('How it is sold')
+                            ->options(Book::SOLD_BY)
+                            ->default('seller')
+                            ->required()
+                            ->visible(fn () => Book::hasSoldByColumn())
+                            ->helperText('WWA keeps the full price of its own books. Sellers (such as Book Writting Ltd, set in Owner below) get the price minus the WWA commission. Adverts send the buyer to the purchase links.'),
+
                         Forms\Components\TextInput::make('title')
                             ->required()
                             ->maxLength(255)
@@ -279,6 +287,21 @@ class BookAdvertResource extends Resource
                     ->sortable()
                     ->limit(50),
 
+                Tables\Columns\TextColumn::make('sold_by')
+                    ->label('Sold by')
+                    ->badge()
+                    ->visible(fn () => Book::hasSoldByColumn())
+                    ->formatStateUsing(fn (?string $state, Book $record): string => match ($record->soldByType()) {
+                        'wwa' => 'WWA',
+                        'advert' => 'Advert',
+                        default => 'Seller',
+                    })
+                    ->color(fn (Book $record): string => match ($record->soldByType()) {
+                        'wwa' => 'success',
+                        'advert' => 'gray',
+                        default => 'info',
+                    }),
+
                 Tables\Columns\BadgeColumn::make('content_kind')
                     ->label('Kind')
                     ->formatStateUsing(fn (?string $state): string => Book::CONTENT_KINDS[$state] ?? ucfirst((string) $state))
@@ -352,6 +375,9 @@ class BookAdvertResource extends Resource
                 Tables\Filters\SelectFilter::make('content_kind')
                     ->label('Content type')
                     ->options(Book::CONTENT_KINDS),
+                Tables\Filters\SelectFilter::make('sold_by')
+                    ->label('Sold by')
+                    ->options(['wwa' => 'WWA', 'seller' => 'Seller', 'advert' => 'Advert']),
                 Tables\Filters\TernaryFilter::make('is_free')
                     ->label('Free'),
                 Tables\Filters\TernaryFilter::make('has_digital_file')
@@ -416,6 +442,46 @@ class BookAdvertResource extends Resource
                         ->label('Publish selected')
                         ->icon('heroicon-o-check-circle')
                         ->action(fn ($records) => $records->each->update(['status' => 'active'])),
+                    Tables\Actions\BulkAction::make('changeSoldBy')
+                        ->label('Change how it is sold')
+                        ->icon('heroicon-o-arrows-right-left')
+                        ->visible(fn () => Book::hasSoldByColumn())
+                        ->form([
+                            Forms\Components\Select::make('sold_by')
+                                ->label('How it is sold')
+                                ->options(Book::SOLD_BY)
+                                ->required()
+                                ->live(),
+                            Forms\Components\Select::make('business_id')
+                                ->label('Seller business page')
+                                ->helperText('The books move to this business\'s login and show on its page.')
+                                ->options(fn () => \App\Models\CustomerBusiness::query()->orderBy('business_name')->limit(500)->pluck('business_name', 'id'))
+                                ->searchable()
+                                ->visible(fn (Forms\Get $get) => $get('sold_by') === 'seller'),
+                        ])
+                        ->action(function ($records, array $data) {
+                            $userId = null;
+                            if (($data['sold_by'] ?? null) === 'seller' && ! empty($data['business_id'])) {
+                                $page = \App\Models\CustomerBusiness::find($data['business_id']);
+                                $customer = $page?->customer_id ? \App\Models\Customer::find($page->customer_id) : null;
+                                $userId = $customer ? \App\Helpers\CommunityAuthHelper::usersUserId($customer, true) : null;
+                            }
+                            foreach ($records as $record) {
+                                $values = ['sold_by' => $data['sold_by']];
+                                if ($userId) {
+                                    $values['user_id'] = $userId;
+                                }
+                                $record->forceFill($values)->save();
+                            }
+                            \Filament\Notifications\Notification::make()
+                                ->title($records->count().' books updated')
+                                ->body($data['sold_by'] === 'advert'
+                                    ? 'Adverts need a purchase link to the other site.'
+                                    : 'Books sold on WWA need a digital file so buyers can download them.')
+                                ->success()
+                                ->send();
+                        })
+                        ->deselectRecordsAfterCompletion(),
                     Tables\Actions\DeleteBulkAction::make(),
                 ]),
             ]);

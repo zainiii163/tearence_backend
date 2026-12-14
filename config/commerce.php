@@ -14,6 +14,14 @@ return [
     */
     'platform_fee_percent' => (float) env('PLATFORM_FEE_PERCENT', 10),
 
+    // Ebook download links (Clive, Dec 2026): each buyer's link works this many times and
+    // for this many days. Every copy is stamped with the buyer's name and email.
+    'book_download_limit' => (int) env('BOOK_DOWNLOAD_LIMIT', 5),
+    'book_download_days' => (int) env('BOOK_DOWNLOAD_DAYS', 30),
+
+    // pdftotext (poppler) for turning bookwritting.com PDFs into EPUBs.
+    'pdftotext_path' => env('PDFTOTEXT_PATH', 'pdftotext'),
+
     /*
     | Per-category take-rate overriding platform_fee_percent (category keys from
     | MarketplaceCategoryMap). Freelance services: 10% admin fee (Clive, Oct 2026).

@@ -39,6 +39,7 @@ class BusinessController extends APIController
                 'show',
                 'listings',
                 'properties',
+                'books',
                 'getBySlug',
                 'detail',
                 'acceptStaffInvite',
@@ -549,6 +550,54 @@ class BusinessController extends APIController
                 'bedrooms', 'bathrooms', 'cover_image', 'sale_status']);
 
         return $this->successResponse(['items' => $rows], '', Response::HTTP_OK);
+    }
+
+    /** Ebooks a business sells on WWA, for the Books tab on its page (Clive, Dec 2026). */
+    public function books($id)
+    {
+        $business = is_numeric($id) ? CustomerBusiness::find($id) : null;
+        $business = $business ?: CustomerBusiness::where('slug', $id)->first();
+        if (! $business) {
+            return $this->errorResponse('Data not found.', Response::HTTP_NOT_FOUND);
+        }
+
+        $email = $business->customer_id
+            ? DB::table('customer')->where('customer_id', $business->customer_id)->value('email')
+            : null;
+        $userId = $email ? DB::table('users')->where('email', $email)->value('user_id') : null;
+        if (! $userId || ! Schema::hasTable('books')) {
+            return $this->successResponse(['items' => [], 'total' => 0], '', Response::HTTP_OK);
+        }
+
+        $query = \App\Models\Book::active()
+            ->where('user_id', $userId)
+            ->where('content_kind', '!=', 'advert');
+        if (request()->filled('genre')) {
+            $query->where('genre', request('genre'));
+        }
+        if (request()->filled('search')) {
+            $query->where('title', 'like', '%'.request('search').'%');
+        }
+
+        $page = $query->orderBy('title')->paginate(min(48, max(1, (int) request('per_page', 24))), [
+            'id', 'title', 'slug', 'author_name', 'genre', 'price', 'currency', 'is_free', 'cover_image', 'format',
+        ]);
+
+        $genres = \App\Models\Book::active()
+            ->where('user_id', $userId)
+            ->where('content_kind', '!=', 'advert')
+            ->whereNotNull('genre')
+            ->distinct()
+            ->orderBy('genre')
+            ->pluck('genre');
+
+        return $this->successResponse([
+            'items' => $page->items(),
+            'total' => $page->total(),
+            'current_page' => $page->currentPage(),
+            'last_page' => $page->lastPage(),
+            'genres' => $genres,
+        ], '', Response::HTTP_OK);
     }
 
     public function listings($id)
