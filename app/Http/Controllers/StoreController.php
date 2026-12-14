@@ -783,37 +783,60 @@ class StoreController extends APIController
      */
     public function myAds($id, Request $request)
     {
-        $query = new Listing();
         $skip = $request->get('skip');
         $limit = $request->get('limit');
 
+        $query = Listing::query();
         if ($id) {
             $query = $query->where('customer_id', $id);
         }
-
         if ($sort = $request->get('sort')) {
             $query = $query->orderBy($sort, $request->get('sort_type') ? $request->get('sort_type') : 'asc');
         } else {
             $query = $query->orderBy('listing_id');
         }
 
-        if ($skip == "") {
-            $query = $query->get();
-            $total = $query->count();
-        } else {
-            $perPage = ($skip == "") ? $query->count() : (
-                $request->has('limit') ? $limit : 10
-            );
-            $total = $query->count();
-            $query = $query->skip($skip)->take($perPage)->get();
+        // Ads in the store, then the owner's approved images and videos
+        $items = $query->get()->concat($this->storeImageItems($id))->values();
+        $total = $items->count();
+
+        if ($skip !== null && $skip !== '') {
+            $perPage = $request->has('limit') ? (int) $limit : 10;
+            $items = $items->slice((int) $skip, $perPage)->values();
         }
 
-        $result = [
-            'items' => $query,
-            'total' => $total,
-        ];
-        
-        return $this->successResponse($result, '', Response::HTTP_OK);
+        return $this->successResponse(['items' => $items, 'total' => $total], '', Response::HTTP_OK);
+    }
+
+    /**
+     * The store owner's approved images and videos, shaped like store items so the shop page can show them.
+     */
+    private function storeImageItems($customerId)
+    {
+        $customer = \App\Models\Customer::where('customer_id', $customerId)->first();
+        if (! $customer || ! \Illuminate\Support\Facades\Schema::hasTable('images_adverts')) {
+            return collect();
+        }
+        $userId = \App\Helpers\CommunityAuthHelper::usersUserId($customer, false);
+        if (! $userId) {
+            return collect();
+        }
+
+        return \App\Models\ImagesAdvert::query()
+            ->where('user_id', $userId)
+            ->where('verification_status', 'verified')
+            ->where('is_active', true)
+            ->orderByDesc('id')
+            ->get(['id', 'slug', 'title', 'main_image', 'standard_price', 'currency'])
+            ->map(fn ($img) => [
+                'listing_id' => 'image-'.$img->id,
+                'title' => $img->title,
+                'slug' => $img->slug,
+                'main_image' => $img->main_image_url,
+                'price' => $img->standard_price,
+                'currency' => $img->currency,
+                'detail_path' => '/images/'.$img->slug,
+            ]);
     }
 
     /**

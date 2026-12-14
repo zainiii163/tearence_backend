@@ -60,4 +60,22 @@ class IndividualStoreTest extends TestCase
         $this->assertSame(10.0, PlatformFeeHelper::percent('services'));
         $this->assertSame(['fee_percent' => 3.0, 'platform_fee' => 0.6, 'seller_amount' => 19.39], PlatformFeeHelper::split(19.99, 'stores'));
     }
+
+    public function test_store_page_lists_the_owners_approved_images_only(): void
+    {
+        $owner = $this->buyer();
+        $userId = \App\Helpers\CommunityAuthHelper::usersUserId($owner);
+        $base = ['user_id' => $userId, 'category_id' => null, 'description' => 'x', 'short_description' => 'x', 'image_category' => 'nature', 'license_type' => 'royalty_free', 'contact_name' => 'T', 'contact_email' => 't@example.test', 'main_image' => 'img/a.jpg', 'standard_price' => 12, 'currency' => 'GBP', 'is_active' => true];
+        foreach (['verified' => 'Approved shot', 'pending' => 'Waiting shot', 'rejected' => 'Refused shot'] as $status => $title) {
+            \Illuminate\Support\Facades\DB::table('images_adverts')->insert(array_merge($base, [
+                'title' => $title, 'slug' => Str::slug($title).'-'.Str::random(5), 'verification_status' => $status,
+                'created_at' => now(), 'updated_at' => now(),
+            ]));
+        }
+        $response = app(StoreController::class)->myAds($owner->customer_id, Request::create('/', 'GET'));
+        $titles = collect($response->getData(true)['data']['items'])->pluck('title')->all();
+        $this->assertSame(['Approved shot'], $titles);
+        $this->assertStringContainsString('storage/img/a.jpg', $response->getData(true)['data']['items'][0]['main_image']);
+        $this->assertStringStartsWith('/images/', $response->getData(true)['data']['items'][0]['detail_path']);
+    }
 }
