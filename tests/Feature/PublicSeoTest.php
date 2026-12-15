@@ -172,6 +172,29 @@ class PublicSeoTest extends TestCase
         $this->assertSame(404, $seo->describe('/services/'.$service->slug)['status']);
     }
 
+    public function test_advert_only_books_are_noindex_and_left_out_of_the_sitemap(): void
+    {
+        $make = fn (string $soldBy, string $kind) => \App\Models\Book::forceCreate([
+            'user_id' => \App\Models\User::value('user_id'), 'title' => 'Handbook '.Str::random(6).' '.($soldBy === 'wwa' ? 'own' : 'external'),
+            'slug' => 'handbook-'.$soldBy.'-'.Str::random(12), 'description' => 'A practical handbook.',
+            'price' => 5, 'currency' => 'GBP', 'book_type' => 'non-fiction', 'content_kind' => $kind,
+            'genre' => 'Non-Fiction', 'author_name' => 'Alex', 'country' => 'GB', 'language' => 'en',
+            'format' => 'ebook', 'status' => 'active', 'expires_at' => now()->addDay(), 'sold_by' => $soldBy,
+        ]);
+        $own = $make('wwa', 'book');
+        $thin = $make('advert', 'advert');
+        $seo = app(PublicSeoService::class);
+
+        $this->assertSame('index, follow', $seo->describe($seo->listingPath('books', $own))['robots']);
+        $thinPage = $seo->describe($seo->listingPath('books', $thin));
+        $this->assertSame(200, $thinPage['status']);
+        $this->assertSame('noindex, follow', $thinPage['robots']);
+
+        $xml = app(PublicSitemapService::class)->xml('sitemap-books.xml');
+        $this->assertStringContainsString($own->slug, $xml);
+        $this->assertStringNotContainsString($thin->slug, $xml);
+    }
+
     public function test_non_home_fonts_are_non_blocking_with_a_no_script_fallback(): void
     {
         $renderer = app(PublicSeoRenderer::class);

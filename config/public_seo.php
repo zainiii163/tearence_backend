@@ -54,6 +54,9 @@ return [
         'child-safety-standards' => 'The standards Worldwide Adverts follows to protect children and how to report a concern.',
     ],
     'service_aliases' => ['advertising' => 'digital-marketing', 'ppc' => 'google-ads', 'logo-brand-identity' => 'branding', 'logo-icon-design' => 'logo-design', 'logo-redesign' => 'logo-design', 'wordpress-themes' => 'wordpress', 'wordpress-plugins' => 'wordpress', 'wordpress-customization' => 'wordpress', 'ghostwriting' => 'book-writing', 'proofreading' => 'book-editing', 'it-computing' => 'programming-tech', 'marketing-seo' => 'seo', 'photography-video' => 'video-animation'],
+    // Book pages offered to search engines, by how the book is sold. Adverts that only link to another
+    // site stay out of the sitemap and are marked noindex. Narrow this to ['wwa'] to index only WWA's own books.
+    'indexable_book_sold_by' => ['wwa', 'seller'],
     'book_genres' => ['Fiction', 'Non-Fiction', 'Romance', 'Mystery', 'Sci-Fi', 'Biography', 'History', 'Self-Help', 'Business', 'Programming', 'Fantasy', 'Thriller', 'Education', 'Textbook', 'Children', 'Poetry'],
     'categories' => [
         'buy-sell' => \App\Models\BuySellCategory::class,

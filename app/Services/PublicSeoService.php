@@ -128,6 +128,9 @@ class PublicSeoService
             $data['description'] = $this->short($listing->description ?: $listing->title, 155);
             $data['canonical'] = $origin.$this->listingPath($hub, $listing);
             $data['image'] = $this->image($listing) ?: $data['image'];
+            if (! $this->indexable($listing)) {
+                $data['robots'] = 'noindex, follow';
+            }
             $data['schemas'] = [$this->breadcrumbs([[$hubs[$parent], '/'.$parent], [$listing->title, $this->listingPath($hub, $listing)]])];
             if ($hub !== 'item') {
                 $data['content'] = $market->detail($hub, $listing);
@@ -224,6 +227,19 @@ class PublicSeoService
         }
         return ! preg_match('/\b(?:demo|sample|example|test|wwa)\b|world\s*wide\s*adverts/i', (string) $row->title)
             && ! preg_match('/\b(?:demo|seed|sample)\b/i', (string) $row->seller_email);
+    }
+
+    /**
+     * Whether a page should be offered to search engines. Book adverts that only send the buyer to
+     * another website are thin and near-identical, so they stay on the site but out of search results.
+     */
+    public function indexable(Model $row): bool
+    {
+        if ($row instanceof \App\Models\Book) {
+            return in_array($row->soldByType(), config('public_seo.indexable_book_sold_by', ['wwa', 'seller']), true);
+        }
+
+        return true;
     }
 
     public function listingPath(string $prefix, Model $row): string

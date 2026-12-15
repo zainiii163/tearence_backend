@@ -18,7 +18,7 @@ class PublicSitemapService
                     $seo = app(PublicSeoService::class);
                     $hasRows = false;
                     foreach ($seo->eligible($class)->cursor() as $row) {
-                        if ($seo->genuine($row)) { $hasRows = true; break; }
+                        if ($seo->genuine($row) && $seo->indexable($row)) { $hasRows = true; break; }
                     }
                     if (! $hasRows) { continue; }
                 }
@@ -60,7 +60,7 @@ class PublicSitemapService
             [$class] = config('public_seo.listings')[$group];
             $seo = app(PublicSeoService::class);
             foreach ($seo->eligible($class)->cursor() as $row) {
-                if ($seo->genuine($row)) {
+                if ($seo->genuine($row) && $seo->indexable($row)) {
                     $xml .= $this->url($origin.$seo->listingPath($group, $row), $row->updated_at?->toAtomString());
                 }
             }
