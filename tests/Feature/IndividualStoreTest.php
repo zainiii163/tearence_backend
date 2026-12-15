@@ -78,4 +78,48 @@ class IndividualStoreTest extends TestCase
         $this->assertStringContainsString('storage/img/a.jpg', $response->getData(true)['data']['items'][0]['main_image']);
         $this->assertStringStartsWith('/images/', $response->getData(true)['data']['items'][0]['detail_path']);
     }
+
+    public function test_catalogue_suggests_categories_for_products_and_services(): void
+    {
+        $cases = [
+            ['Original UK street photography', 'Stock photos for websites', 'images-media'],
+            ['Quick Fix Plumbing', 'Emergency plumber and electrician', 'home-trades'],
+            ['Pixel Templates', 'Website template and app theme downloads', 'software-digital'],
+            ['Sunrise Bakery', 'Fresh cake and bread baked daily', 'food'],
+            ['Ada Ebooks', 'Guides and ebook downloads', 'books-media'],
+        ];
+        foreach ($cases as [$title, $text, $expected]) {
+            $best = \App\Support\StoreCatalogue::best($title, $text);
+            $this->assertSame($expected, $best['category'] ?? null, $title);
+        }
+        $this->assertNull(\App\Support\StoreCatalogue::best('Zzz', 'qqq'));
+    }
+
+    public function test_store_gets_a_category_automatically_when_none_is_chosen(): void
+    {
+        $this->buyer();
+        $controller = app(StoreController::class);
+        $response = $controller->store(Request::create('/', 'POST', [
+            'store_name' => 'Clive Photo Library '.Str::random(5), 'category' => 'other',
+            'description' => 'Original photographs to license as stock images',
+        ]));
+        $this->assertSame('images-media', $response->getData(true)['data']['category']);
+
+        $kept = $controller->store(Request::create('/', 'POST', ['store_name' => 'Pets corner '.Str::random(5), 'category' => 'fashion']));
+        $this->assertSame('fashion', $kept->getData(true)['data']['category']);
+    }
+
+    public function test_every_catalogue_category_is_well_formed(): void
+    {
+        foreach (\App\Support\StoreCatalogue::all() as $slug => $cat) {
+            $this->assertNotEmpty($cat['name'], $slug);
+            $this->assertContains($cat['type'], ['product', 'service', 'digital'], $slug);
+            foreach ($cat['subcategories'] as $subSlug => $sub) {
+                $this->assertNotEmpty($sub['keywords'], "$slug/$subSlug");
+            }
+        }
+        $this->assertTrue(\App\Support\StoreCatalogue::exists('other'));
+        $tree = app(StoreController::class)->catalogue()->getData(true)['data'];
+        $this->assertGreaterThanOrEqual(20, count($tree));
+    }
 }

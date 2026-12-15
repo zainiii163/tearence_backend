@@ -1799,6 +1799,10 @@ Route::group([
 
         Route::get('/categories', [StoreController::class, 'categories']);
 
+        Route::get('/catalogue', [StoreController::class, 'catalogue']);
+
+        Route::post('/suggest-category', [StoreController::class, 'suggestCategory'])->middleware('throttle:60,1');
+
         Route::get('/example/catalogue', [\App\Http\Controllers\Api\StoreOrderController::class, 'exampleCatalogue']);
 
         Route::get('/slug/{slug}', [StoreController::class, 'showBySlug']);

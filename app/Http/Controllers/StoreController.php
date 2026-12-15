@@ -204,9 +204,7 @@ class StoreController extends APIController
      */
     public function categories()
     {
-        $defaults = [
-            'fashion', 'electronics', 'home', 'food', 'beauty', 'sports', 'services', 'other',
-        ];
+        $defaults = array_keys(\App\Support\StoreCatalogue::all());
 
         $fromDb = CustomerStore::query()
             ->whereNotNull('category')
@@ -221,7 +219,7 @@ class StoreController extends APIController
             $rows[] = [
                 'id' => $cat,
                 'slug' => $cat,
-                'name' => ucwords(str_replace(['-', '_'], ' ', $cat)),
+                'name' => \App\Support\StoreCatalogue::all()[$cat]['name'] ?? ucwords(str_replace(['-', '_'], ' ', $cat)),
                 'count' => (int) ($fromDb[$cat] ?? 0),
             ];
         }
@@ -229,6 +227,31 @@ class StoreController extends APIController
         usort($rows, fn ($a, $b) => $b['count'] <=> $a['count'] ?: strcmp($a['name'], $b['name']));
 
         return $this->successResponse($rows, '', Response::HTTP_OK);
+    }
+
+    /**
+     * Full category list for stores: products, digital items and services, with sub-categories.
+     */
+    public function catalogue()
+    {
+        return $this->successResponse(\App\Support\StoreCatalogue::tree(), '', Response::HTTP_OK);
+    }
+
+    /**
+     * Suggest a category from a store or product name and description.
+     */
+    public function suggestCategory(Request $request)
+    {
+        $request->validate([
+            'title' => 'nullable|string|max:300',
+            'description' => 'nullable|string|max:3000',
+        ]);
+
+        return $this->successResponse(
+            \App\Support\StoreCatalogue::suggest((string) $request->input('title'), (string) $request->input('description')),
+            '',
+            Response::HTTP_OK
+        );
     }
 
     /**
@@ -341,7 +364,7 @@ class StoreController extends APIController
             $query->company_no = $request->input('company_no', $query->company_no) ?? '';
             $query->vat = $request->vat;
             $query->store_address = $request->store_address;
-            $query->category = $request->input('category');
+            $query->category = $this->resolveCategory($request->input('category'), $request->store_name, $request->input('description'));
             $query->description = $request->input('description');
             $query->phone = $request->input('phone');
             $query->email = $request->input('email');
@@ -539,7 +562,7 @@ class StoreController extends APIController
             $query->vat = $request->vat;
             $query->store_address = $request->store_address;
             if ($request->has('category')) {
-                $query->category = $request->input('category');
+                $query->category = $this->resolveCategory($request->input('category'), $request->input('store_name', $query->store_name), $request->input('description', $query->description));
             }
             if ($request->has('description')) {
                 $query->description = $request->input('description');
@@ -886,5 +909,18 @@ class StoreController extends APIController
         }
 
         return $this->successResponse($query, '', Response::HTTP_OK);
+    }
+
+    /**
+     * Keep a valid chosen category. When none is chosen (or "other"), pick one from the store name and description.
+     */
+    private function resolveCategory(?string $chosen, ?string $name, ?string $description): ?string
+    {
+        if ($chosen && $chosen !== 'other') {
+            return $chosen;
+        }
+        $best = \App\Support\StoreCatalogue::best((string) $name, (string) $description);
+
+        return $best['category'] ?? ($chosen ?: null);
     }
 }
