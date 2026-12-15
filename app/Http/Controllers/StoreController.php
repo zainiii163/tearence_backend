@@ -27,6 +27,8 @@ class StoreController extends APIController
                 'show',
                 'showBySlug',
                 'categories',
+                'catalogue',
+                'suggestCategory',
                 'myAds',
                 'detail',
             ]
