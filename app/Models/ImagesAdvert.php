@@ -14,6 +14,8 @@ class ImagesAdvert extends Model
 
     protected $table = 'images_adverts';
 
+    protected $appends = ['thumbnail_url'];
+
     protected $fillable = [
         'user_id',
         'category_id',
@@ -217,9 +219,20 @@ class ImagesAdvert extends Model
         return $this->main_image ? asset('storage/' . $this->main_image) : null;
     }
 
+    /** Small copy for lists. Falls back to the full image when no small copy exists yet. */
     public function getThumbnailUrlAttribute()
     {
-        return $this->thumbnail ? asset('storage/' . $this->thumbnail) : $this->main_image_url;
+        if ($this->thumbnail && $this->thumbnail !== $this->main_image) {
+            return asset('storage/' . $this->thumbnail);
+        }
+        if ($this->main_image && ($this->media_type ?? 'image') !== 'video') {
+            $small = \App\Support\ImageThumbnail::pathFor($this->main_image);
+            if (\Illuminate\Support\Facades\Storage::disk('public')->exists($small)) {
+                return asset('storage/' . $small);
+            }
+        }
+
+        return $this->main_image_url;
     }
 
     public function getImageUrlsAttribute()

@@ -658,6 +658,7 @@ class ImagesAdvertController extends Controller
         $file = $request->file('image');
         $isVideo = str_starts_with((string) $file->getMimeType(), 'video/');
         $path = $file->store($isVideo ? 'images/videos' : 'images', 'public');
+        $thumbnail = $isVideo ? null : \App\Support\ImageThumbnail::make($path);
 
         $width = null;
         $height = null;
@@ -683,6 +684,7 @@ class ImagesAdvertController extends Controller
             'data' => [
                 'path' => $path,
                 'url' => asset('storage/' . $path),
+                'thumbnail' => $thumbnail,
                 'width' => $width,
                 'height' => $height,
                 'orientation' => $orientation,
@@ -702,7 +704,8 @@ class ImagesAdvertController extends Controller
 
         foreach ($request->file('images') as $image) {
             $path = $image->store('images', 'public');
-            
+            \App\Support\ImageThumbnail::make($path);
+
             $imageInfo = getimagesize($image->getPathname());
             $width = $imageInfo[0] ?? null;
             $height = $imageInfo[1] ?? null;
