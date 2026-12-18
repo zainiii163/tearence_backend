@@ -173,8 +173,10 @@ class SetupMgnitBusinessCommand extends Command
             'mgnit-cover'
         );
         if ($coverPath) {
-            $business->cover_image = $coverPath;
-            $profile['gallery'][] = $coverPath;
+            // Cover and gallery have no URL accessor (unlike business_logo), so store full URLs
+            $coverUrl = $this->businessImageUrl($coverPath);
+            $business->cover_image = $coverUrl;
+            $profile['gallery'][] = $coverUrl;
             $this->info('Cover stored: '.$coverPath);
         }
 
@@ -186,7 +188,7 @@ class SetupMgnitBusinessCommand extends Command
         foreach ($galleryUrls as $i => $url) {
             $path = $this->storeRemoteImage($url, 'business', 'mgnit-gallery-'.$i);
             if ($path) {
-                $profile['gallery'][] = $path;
+                $profile['gallery'][] = $this->businessImageUrl($path);
             }
         }
 
@@ -531,6 +533,14 @@ class SetupMgnitBusinessCommand extends Command
         } else {
             $this->info('Social Hub already linked: /community/'.($community->slug ?: $community->community_id));
         }
+    }
+
+    /** Public URL for a file saved by storeRemoteImage() with folder 'business'. */
+    protected function businessImageUrl(string $path): string
+    {
+        return array_key_exists('business', config('filesystems.disks', []))
+            ? Storage::disk('business')->url($path)
+            : Storage::disk('public')->url($path);
     }
 
     protected function storeRemoteImage(string $url, string $folder, string $prefix): ?string
