@@ -46,16 +46,17 @@ class FriendshipController extends Controller
     {
         return collect($rows)->map(function ($row) use ($actorId) {
             $otherId = $row->other($actorId);
+            $user = $otherId ? User::where('user_id', $otherId)->first() : null;
             $payload = [
                 'friendship' => [
                     'id' => $row->id,
                     'status' => $row->status,
                     'is_incoming' => (int) $row->addressee_id === (int) $actorId,
                 ],
-                'user' => $this->userPayload(User::find($otherId)),
+                'user' => $user ? $this->userPayload($user) : null,
             ];
             return $payload;
-        })->filter(fn ($r) => $r['user'] !== null)->values()->all();
+        })->filter(fn ($r) => $r['user'] !== null || $r['friendship'] !== null)->values()->all();
     }
 
     /**
