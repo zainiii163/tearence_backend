@@ -245,7 +245,7 @@ class PlatformAnalyticsService
             }
             $column = $definition['distinct'] ?? null;
             if ($definition['key'] === 'searches') {
-                $query->whereRaw("JSON_UNQUOTE(JSON_EXTRACT(metadata, '$.search_kind')) = ?", ['submitted']);
+                $query->where('metadata', 'like', '%"search_kind"%submitted%');
             }
             if ($column) {
                 $query->where('actor_type', 'customer')->whereNotNull('actor_id');
