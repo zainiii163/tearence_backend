@@ -266,7 +266,8 @@ class StoreController extends APIController
             return $this->errorResponse('Data not found.', Response::HTTP_NOT_FOUND);
         }
 
-        $productsCount = Listing::where('customer_id', $query->customer_id)->count();
+        $productsCount = $this->visibleStoreListings($query->customer_id)->count()
+            + $this->storeImageItems($query->customer_id)->count();
         $payload = $query->toArray();
         $payload['products_count'] = $productsCount;
         $payload['listings_count'] = $productsCount;
@@ -808,21 +809,41 @@ class StoreController extends APIController
      */
     public function myAds($id, Request $request)
     {
+        $store = CustomerStore::where('customer_id', $id)->first();
+        if ($store && ! in_array($store->status, [null, 'active'], true)) {
+            return $this->errorResponse('Data not found.', Response::HTTP_NOT_FOUND);
+        }
         $skip = $request->get('skip');
         $limit = $request->get('limit');
 
-        $query = Listing::query();
-        if ($id) {
-            $query = $query->where('customer_id', $id);
-        }
-        if ($sort = $request->get('sort')) {
-            $query = $query->orderBy($sort, $request->get('sort_type') ? $request->get('sort_type') : 'asc');
+        $query = $this->visibleStoreListings($id);
+        $sort = $request->get('sort');
+        if (in_array($sort, ['listing_id', 'price', 'title', 'created_at'], true)) {
+            $query->orderBy($sort, $request->get('sort_type') === 'desc' ? 'desc' : 'asc');
         } else {
             $query = $query->orderBy('listing_id');
         }
 
         // Ads in the store, then the owner's approved images and videos
-        $items = $query->get()->concat($this->storeImageItems($id))->values();
+        // Avoid serializing the whole Listing model (and its unrelated default
+        // relationships/appends) for each store card.
+        $items = $query->without(['package', 'category'])
+            ->with('currency:currency_id,code,symbol')
+            ->get(['listing_id', 'customer_id', 'currency_id', 'slug', 'title', 'description', 'price', 'attachments'])
+            ->map(fn ($listing) => [
+                'listing_id' => $listing->listing_id,
+                'customer_id' => $listing->customer_id,
+                'slug' => $listing->slug,
+                'title' => $listing->title,
+                'description' => $listing->description,
+                'price' => $listing->price,
+                'currency' => $listing->currency ? [
+                    'code' => $listing->currency->code,
+                    'symbol' => $listing->currency->symbol,
+                ] : null,
+                'images' => $listing->images,
+            ])
+            ->concat($this->storeImageItems($id))->values();
         $total = $items->count();
 
         if ($skip !== null && $skip !== '') {
@@ -831,6 +852,18 @@ class StoreController extends APIController
         }
 
         return $this->successResponse(['items' => $items, 'total' => $total], '', Response::HTTP_OK);
+    }
+
+    private function visibleStoreListings($customerId)
+    {
+        return Listing::query()
+            ->where('customer_id', $customerId)
+            ->where('is_store', true)
+            ->where('status', 'active')
+            ->where('approval_status', 'approved')
+            ->where(function ($query) {
+                $query->where('is_harmful', false)->orWhereNull('is_harmful');
+            });
     }
 
     /**

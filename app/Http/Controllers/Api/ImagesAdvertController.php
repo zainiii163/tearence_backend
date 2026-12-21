@@ -11,6 +11,7 @@ use App\Models\ImageAdvertPurchase;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
@@ -308,6 +309,20 @@ class ImagesAdvertController extends Controller
             ->where('user_id', (int) (\App\Helpers\CommunityAuthHelper::usersUserId(null, false) ?? 0))
             ->orderBy('created_at', 'desc')
             ->paginate($request->input('per_page', 24));
+
+        $images->getCollection()->transform(function ($image) {
+            $image->views = (int) ($image->views_count ?? 0);
+            $image->likes = (int) ($image->saves_count ?? 0);
+            $image->purchases = Schema::hasTable('image_advert_purchases')
+                ? (int) ImageAdvertPurchase::where('image_id', $image->id)
+                    ->where('payment_status', 'completed')->count()
+                : 0;
+            $image->shares = Schema::hasTable('advert_shares')
+                ? (int) DB::table('advert_shares')
+                    ->where('advert_type', 'images')->where('advert_id', $image->id)->count()
+                : 0;
+            return $image;
+        });
 
         return response()->json([
             'success' => true,
