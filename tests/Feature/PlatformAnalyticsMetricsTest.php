@@ -7,6 +7,7 @@ use App\Models\PlatformActivityEvent;
 use App\Models\TrafficEvent;
 use App\Models\User;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Carbon;
@@ -24,6 +25,7 @@ class PlatformAnalyticsMetricsTest extends TestCase
         parent::setUp();
         PlatformActivityEvent::query()->delete();
         TrafficEvent::query()->delete();
+        Cache::flush();
     }
 
     private function customer(array $extra = []): Customer
