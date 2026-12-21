@@ -6,6 +6,7 @@ use App\Helpers\MailHelper;
 use App\Models\AdminNotification;
 use App\Models\LoginLog;
 use App\Models\User;
+use App\Services\Platform\PlatformActivityLogger;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Schema;
@@ -46,6 +47,14 @@ class LoginAuditService
             'is_admin_backend' => $isAdminBackend,
             'meta' => $payload['meta'] ?? null,
         ]);
+
+        try {
+            // Mirror into the unified activity ledger (no raw IP/UA/coords).
+            app(PlatformActivityLogger::class)->recordLogin($log);
+        } catch (\Throwable) {
+            // Do not copy exception text into logs; the mirror is best-effort.
+            Log::debug('Platform activity mirror failed');
+        }
 
         try {
             $this->maybeAlert($log);

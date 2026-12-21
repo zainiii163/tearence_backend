@@ -77,6 +77,9 @@ class AdminPanelProvider extends PanelProvider
                 \App\Filament\Pages\AdvertsLifecycle::class,
                 \App\Filament\Pages\TemplatesDashboard::class,
                 \App\Filament\Pages\TemplatePricingSettings::class,
+                \App\Filament\Pages\PlatformAnalytics::class,
+                \App\Filament\Pages\TrafficAnalytics::class,
+                \App\Filament\Pages\CustomerTroubleshooting::class,
                 // Pages inside Filament/Clusters are found by discoverClusters(); listing them here made them appear twice in the cluster menu
             ])
             ->homeUrl(fn () => \App\Filament\Clusters\DashboardCluster\Pages\AnalyticsOverview::getUrl())
@@ -103,6 +106,7 @@ class AdminPanelProvider extends PanelProvider
                 Authenticate::class,
             ])
             ->navigationGroups([
+                'Analytics',
                 'User Management',
                 'Moderation',
                 'Marketing & Ads',

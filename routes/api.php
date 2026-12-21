@@ -1287,6 +1287,23 @@ Route::group([
 
     Route::post('/analytics/track-event', [AnalyticsController::class, 'trackEvent']);
 
+    // First-party traffic events; reporting requires audited admin access.
+    Route::post('/traffic/track', [\App\Http\Controllers\TrafficController::class, 'track'])
+        ->middleware('throttle:60,1');
+
+    Route::group(['prefix' => 'admin/traffic', 'middleware' => ['jwt.any', 'admin']], function () {
+        Route::get('/summary', [\App\Http\Controllers\Admin\TrafficAnalyticsController::class, 'summary']);
+        Route::get('/pages', [\App\Http\Controllers\Admin\TrafficAnalyticsController::class, 'pages']);
+    });
+
+    Route::group(['prefix' => 'admin/platform', 'middleware' => ['jwt.any', 'admin', 'throttle:60,1']], function () {
+        Route::get('/analytics', [\App\Http\Controllers\Admin\PlatformAnalyticsController::class, 'summary']);
+        Route::get('/analytics/activity', [\App\Http\Controllers\Admin\PlatformAnalyticsController::class, 'activity']);
+        Route::get('/customers/search', [\App\Http\Controllers\Admin\CustomerTroubleshootingController::class, 'search']);
+        Route::get('/customers/{customerId}/timeline', [\App\Http\Controllers\Admin\CustomerTroubleshootingController::class, 'timeline'])
+            ->whereNumber('customerId');
+    });
+
 
 
     // chat

@@ -41,8 +41,10 @@ class Kernel extends HttpKernel
 
         'api' => [
             \App\Http\Middleware\HandleCors::class,
+            \App\Http\Middleware\AssignCorrelationId::class,
             'throttle:api',
             \Illuminate\Routing\Middleware\SubstituteBindings::class,
+            \App\Http\Middleware\RecordPlatformActivity::class,
         ],
     ];
 
@@ -73,6 +75,7 @@ class Kernel extends HttpKernel
         'trusted.poster' => \App\Http\Middleware\EnsureTrustedPoster::class,
         'developer.key' => \App\Http\Middleware\AuthenticateDeveloperKey::class,
         'jwt.auth' => \Tymon\JWTAuth\Http\Middleware\Authenticate::class,
+        'jwt.any' => \App\Http\Middleware\AuthenticateAnyGuard::class,
         'jwt.refresh' => \Tymon\JWTAuth\Http\Middleware\RefreshToken::class,
     ];
 }

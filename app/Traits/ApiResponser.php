@@ -15,11 +15,18 @@ trait ApiResponser{
 
 	protected function errorResponse($message = null, $code = 400)
 	{
-		return response()->json([
+		$response = response()->json([
 			'status' => 'Error',
 			'message' => $message,
-			'data' => null
+			'data' => null,
+			'correlation_id' => request()->attributes->get('correlation_id'),
 		], $code);
+
+		if ($correlationId = request()->attributes->get('correlation_id')) {
+			$response->headers->set('X-Correlation-ID', $correlationId);
+		}
+
+		return $response;
 	}
 
 }

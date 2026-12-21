@@ -31,6 +31,15 @@ class BuySellController extends Controller
     use EnforcesListingPromoPayment;
     use RecordsCategoryMoneyFlow;
 
+    /**
+     * Route target for GET /buysell/search (previously missing, causing a 500).
+     * Keeps the existing route declaration and reuses the filtered index.
+     */
+    public function search(Request $request): JsonResponse
+    {
+        return $this->index($request);
+    }
+
     public function index(Request $request): JsonResponse
     {
         $query = BuySellAdvert::with(['category', 'subcategory', 'user'])

@@ -474,6 +474,14 @@ class AuthController extends APIController
 
         // check user password needsRehash or not
         $user = $check_user->first();
+        if (! $user->isAdmin()) {
+            app(LoginAuditService::class)->recordAdminFailure(
+                (string) request()->email,
+                'not_authorized',
+                'admin'
+            );
+            return $this->errorResponse('Admin privileges required.', RESPONSE::HTTP_FORBIDDEN);
+        }
         if (Hash::needsRehash($user->password)) {
             $old_password = sha1($password);
             if ($user->password == $old_password) {

@@ -32,9 +32,9 @@ class SearchController extends Controller
         $query = Service::with(['user', 'serviceProvider', 'category', 'media'])
             ->active();
 
-        // Search query
-        if ($request->query) {
-            $query->search($request->query);
+        // Search query (the InputBag itself is not the term)
+        if ($term = $request->input('query')) {
+            $query->search($term);
         }
 
         // Category filter

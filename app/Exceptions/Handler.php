@@ -5,6 +5,7 @@ namespace App\Exceptions;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Auth\AuthenticationException;
 use Illuminate\Foundation\Exceptions\Handler as ExceptionHandler;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Validation\ValidationException;
 use Symfony\Component\HttpKernel\Exception\HttpExceptionInterface;
 use Throwable;
@@ -54,6 +55,26 @@ class Handler extends ExceptionHandler
         // Admin panel (Clive, Oct 2026): signed-in admins see what failed instead of a bare
         // "500 Server Error", so problems can be reported and fixed quickly.
         $this->renderable(function (Throwable $e, $request) {
+            if ($request->is('api/*')
+                && ! $e instanceof HttpExceptionInterface
+                && ! $e instanceof ValidationException
+                && ! $e instanceof AuthenticationException
+                && ! $e instanceof AuthorizationException) {
+                $correlationId = $request->attributes->get('correlation_id')
+                    ?: (string) \Illuminate\Support\Str::uuid();
+                Log::error('Unhandled API exception', [
+                    'correlation_id' => $correlationId,
+                    'exception' => $e,
+                ]);
+
+                return response()->json([
+                    'status' => 'Error',
+                    'message' => 'We could not complete that request right now. Please try again.',
+                    'data' => null,
+                    'correlation_id' => $correlationId,
+                ], 500)->header('X-Correlation-ID', $correlationId);
+            }
+
             if ($e instanceof HttpExceptionInterface
                 || $e instanceof ValidationException
                 || $e instanceof AuthenticationException

@@ -74,6 +74,18 @@ class Kernel extends ConsoleKernel
                 ->withoutOverlapping()
                 ->runInBackground();
 
+        // Traffic analytics retention (privacy window, default 90 days)
+        $schedule->command('traffic:prune')
+                ->dailyAt('02:10')
+                ->withoutOverlapping()
+                ->runInBackground();
+
+        // Platform activity ledger retention (privacy window, default 180 days)
+        $schedule->command('platform:prune-activity')
+                ->dailyAt('02:20')
+                ->withoutOverlapping()
+                ->runInBackground();
+
         // Pay providers when the buyer has not responded within the review window
         $schedule->command('service-orders:release-delivered')
                 ->hourly()
