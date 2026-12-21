@@ -551,7 +551,7 @@ class AnalyticsController extends APIController
         try {
             $validator = \Validator::make($request->all(), [
                 'listing_id' => 'required|integer|exists:listing,listing_id',
-                'event_type' => 'required|in:view,click,favorite,share,contact,application',
+                'event_type' => 'required|in:view,click,impression,favorite,share,contact,application',
                 'source' => 'nullable|string|max:255',
                 'referrer' => 'nullable|string|max:500',
             ]);
@@ -560,12 +560,29 @@ class AnalyticsController extends APIController
                 return $this->errorResponse($validator->errors()->first(), Response::HTTP_BAD_REQUEST);
             }
 
+            // jwt.auth authenticates the customer guard, which is not always
+            // the default guard; check the same identity the route uses.
+            $actor = auth('api')->user() ?: auth()->user();
+
             // For non-view events, require authentication
-            if ($request->event_type !== 'view' && !auth()->check()) {
+            if ($request->event_type !== 'view' && ! $actor) {
                 return $this->errorResponse('Authentication required for this event type', Response::HTTP_UNAUTHORIZED);
             }
 
-            $customer_id = auth()->check() ? auth()->user()->customer_id : null;
+            $customer_id = $actor->customer_id ?? null;
+
+            // Impressions are counted once per viewer/listing/day. The key is
+            // hashed; no raw IP or user agent is put in the cache.
+            if ($request->event_type === 'impression') {
+                $viewer = $actor
+                    ? 'actor:'.$actor->getAuthIdentifier()
+                    : 'guest:'.$request->ip().'|'.$request->userAgent();
+                $dedupe = 'listing-impression:'.$request->listing_id.':'
+                    .hash('sha256', $viewer).':'.now()->toDateString();
+                if (! \Illuminate\Support\Facades\Cache::add($dedupe, 1, now()->addDay())) {
+                    return $this->successResponse(null, 'Impression already recorded', Response::HTTP_OK);
+                }
+            }
 
             $analytics = ListingAnalytics::create([
                 'listing_id' => $request->listing_id,

@@ -50,7 +50,13 @@ class User extends Authenticatable implements FilamentUser, HasName, JWTSubject
      */
     public function isAdmin(): bool
     {
-        return $this->role === 'admin' || $this->is_admin === true || $this->email === 'admin@worldwideadverts.com';
+        return $this->role === 'admin'
+            || (bool) $this->is_admin
+            || (bool) $this->is_super_admin
+            || (bool) $this->can_manage_dashboard
+            || (bool) $this->can_manage_users
+            || (bool) $this->can_manage_listings
+            || (bool) $this->can_manage_categories;
     }
 
     /** Business admins handle template professional fill-in quotes (Clive). */

@@ -2,6 +2,7 @@
 
 namespace App\Http\Middleware;
 
+use App\Support\AdminIdentity;
 use Closure;
 use Illuminate\Http\Request;
 use Symfony\Component\HttpFoundation\Response;
@@ -15,8 +16,11 @@ class AdminMiddleware
      */
     public function handle(Request $request, Closure $next): Response
     {
-        $user = auth()->user();
-        
+        // Canonical resolution across the admin (User JWT) and default
+        // (Customer JWT) guards. The JWT `prv` claim binds a token to its
+        // subject model, so this cannot cross-authenticate identities.
+        $user = AdminIdentity::resolve();
+
         if (!$user) {
             return response()->json([
                 'status' => 'error',
